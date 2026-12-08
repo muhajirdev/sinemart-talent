@@ -144,3 +144,11 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 10px
 .socials { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0; font-size: 14px; }
 .socials a { color: inherit; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
 .search { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); margin-bottom: 10px; font-size: 15px; }
+
+/* Instagram / TikTok icons on list tiles (links sit outside the tile button) */
+.tilewrap { position: relative; display: grid; }
+.tilewrap.soc1 .tile .name { padding-right: 32px; }
+.tilewrap.soc2 .tile .name { padding-right: 56px; }
+.tilewrap .soc { position: absolute; right: 7px; bottom: 6px; display: flex; gap: 4px; }
+.tilewrap .soc a { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); }
+.tilewrap .soc a:hover { color: inherit; background: var(--line); }

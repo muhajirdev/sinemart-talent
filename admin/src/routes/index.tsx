@@ -355,6 +355,7 @@ function Strip({ title, tone, faces, img, onOpen }: { title: string; tone: 'good
 
 function Tile({ f, tags, img, out, showOut, onOpen, mark }: { f: Face; tags?: string[]; img: ImgFn; out: boolean; showOut: boolean; onOpen: (f: Face) => void; mark?: 'suka' | 'tidak' }) {
   return (
+    <div className={`tilewrap${f.ig && f.tt ? ' soc2' : f.ig || f.tt ? ' soc1' : ''}`}>
     <button className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}`} onClick={() => onOpen(f)}>
       <img src={img(f.id)} alt="" loading="lazy" />
       {mark && <span className="badge">{mark === 'suka' ? 'Suka' : 'Tidak'}</span>}
@@ -363,8 +364,29 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark }: { f: Face; tags?: st
         <b className={out ? 'bad' : 'good'}>{f.skor == null ? '–' : Math.round(f.skor)}</b>
         <span>#{f.id}</span>
       </div>
-      {displayName(f) && <div className="name" title={displayName(f)!}>{displayName(f)}</div>}
+      {(displayName(f) || f.ig || f.tt) && <div className="name" title={displayName(f) ?? undefined}>{displayName(f) ?? '\u00a0'}</div>}
     </button>
+    {(f.ig || f.tt) && <Socials f={f} />}
+    </div>
+  )
+}
+
+// 2026-12-08 (Muajir: "in the list show aja icon tiktok dan instagram, clickable").
+// Outside the tile button: links can't sit inside a button.
+function Socials({ f }: { f: Face }) {
+  return (
+    <span className="soc">
+      {f.ig && (
+        <a href={igUrl(f.ig)} target="_blank" rel="noopener noreferrer" title={`Instagram ${handleLabel(f.ig)}`} aria-label="Instagram">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></svg>
+        </a>
+      )}
+      {f.tt && (
+        <a href={ttUrl(f.tt)} target="_blank" rel="noopener noreferrer" title={`TikTok ${handleLabel(f.tt)}`} aria-label="TikTok">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M16.6 2h-3.4v13.4a2.9 2.9 0 1 1-2.9-2.9c.3 0 .6 0 .9.1V9.1a6.4 6.4 0 1 0 5.4 6.3V8.6a8 8 0 0 0 4.4 1.3V6.5a4.5 4.5 0 0 1-4.4-4.5Z" /></svg>
+        </a>
+      )}
+    </span>
   )
 }
 
