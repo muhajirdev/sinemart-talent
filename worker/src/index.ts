@@ -670,8 +670,13 @@ async function casting(env: Env, source: string | null, taste: string | null = n
   // {id: [full name, nickname]}, from the form (never phones or emails).
   // Casting page only: the picking page never shows names.
   const nraw = source ? await env.IMAGES.get(`casting/names/${source}.json`) : null;
-  const names = nraw ? ((await nraw.json()) as Record<string, [string, string]>) : {};
-  const named = <T extends { id: number }>(x: T) => ({ ...x, name: names[x.id]?.[0] || null, nick: names[x.id]?.[1] || null });
+  // 2026-12-08 (Muajir: "if we have their instagram / tiktok, we should
+  // probably render it"): entries may carry [.., instagram, tiktok] handles too.
+  const names = nraw ? ((await nraw.json()) as Record<string, string[]>) : {};
+  const named = <T extends { id: number }>(x: T) => {
+    const n = names[x.id];
+    return { ...x, name: n?.[0] || null, nick: n?.[1] || null, ig: n?.[2] || null, tt: n?.[3] || null };
+  };
   return { sources, faces: out.map(named), unreadable: unreadable.map(named), tastes: list, taste, tags: await castingTags(env, source) };
 }
 

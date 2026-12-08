@@ -141,4 +141,6 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 10px
 /* 2026-11-25: names */
 .tile .name { padding: 0 9px 8px; margin-top: -3px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vname { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.socials { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0; font-size: 14px; }
+.socials a { color: inherit; text-decoration: underline; text-underline-offset: 2px; word-break: break-all; }
 .search { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); margin-bottom: 10px; font-size: 15px; }

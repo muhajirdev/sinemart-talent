@@ -143,15 +143,45 @@ def crop(manifest: Path, root: Path, out: Path, yunet: str, seg: str | None, loo
     return people
 
 
+HANDLE = re.compile(r"[A-Za-z0-9._]{2,30}")
+SKIP = {"p", "reel", "reels", "stories", "explore", "accounts", "share", "video", "t"}
+
+
+def social(link: str, user: str, site: str) -> str:
+    """One Instagram or TikTok account from the form: the handle (no @) when the
+    link or the username field gives one, else a short-link URL (vt.tiktok.com),
+    else "". Answers like "-", "tidak ada" or "private" give ""."""
+    link = link.strip()
+    m = re.match(r"(?:https?://)?(?:www\.|m\.)?" + site + r"\.com/@?([^/?#\s]+)", link, re.I)
+    if m and m.group(1).lower() not in SKIP and HANDLE.fullmatch(m.group(1)):
+        return m.group(1)
+    for u in (user, link):  # some put the bare handle in the link field
+        u = u.strip().lstrip("@").strip()
+        if HANDLE.fullmatch(u) and re.search(r"[a-z]", u, re.I) and u.lower() not in {"tidak", "private", "ada", "iya", "ya", "iy", "belum", "dikunci", "baik", "udah", "tes", "none"}:
+            return u
+    if re.match(r"https?://(?:vt|vm)\." + site + r"\.com/\w+", link, re.I):
+        return link.split()[0]
+    return ""
+
+
 def write_names(header: list[str], rows: list[list[str]]) -> bool:
     """Names for the casting page (R2 casting/names/<TAG>.json: id -> [full
-    name, nickname], whitespace collapsed, 80 chars max). Names only: phones
-    and emails never leave the sheet. 2026-11-25: Muajir asked for names."""
+    name, nickname, instagram, tiktok], whitespace collapsed, 80 chars max).
+    Names and public social handles only: phones and emails never leave the
+    sheet. 2026-11-25: Muajir asked for names; 2026-12-08 for IG/TikTok."""
     low = [h.lower() for h in header]
-    full = next(i for i, h in enumerate(low) if h.startswith("nama lengkap"))
-    nick = next(i for i, h in enumerate(low) if h.startswith("nama panggilan"))
-    clean = lambda r, i: " ".join((r[i] if i < len(r) else "").split())[:80]  # noqa: E731
-    names = {str(ID_BASE + n): [clean(r, full), clean(r, nick)] for n, r in enumerate(rows)}
+    find = lambda pre: next(i for i, h in enumerate(low) if h.startswith(pre))  # noqa: E731
+    full, nick = find("nama lengkap"), find("nama panggilan")
+    ig_user, ig_link = find("nama pengguna (username) instagram"), find("tautan profil instagram")
+    tt_user, tt_link = find("nama pengguna (username) tiktok"), find("tautan profil tiktok")
+    cell = lambda r, i: r[i] if i < len(r) else ""  # noqa: E731
+    clean = lambda r, i: " ".join(cell(r, i).split())[:80]  # noqa: E731
+    names = {
+        str(ID_BASE + n): [clean(r, full), clean(r, nick),
+                           social(cell(r, ig_link), cell(r, ig_user), "instagram"),
+                           social(cell(r, tt_link), cell(r, tt_user), "tiktok")]
+        for n, r in enumerate(rows)
+    }
     return r2_put(f"casting/names/{TAG}.json", data=json.dumps(names, ensure_ascii=False).encode(), ctype="application/json")
 
 
