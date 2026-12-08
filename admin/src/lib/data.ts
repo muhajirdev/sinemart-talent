@@ -1,6 +1,6 @@
 // What /api/casting (worker/src/index.ts) sends: everyone in one source with
 // the team's score on the Lab's 0-100 scale (chance to beat an average applicant).
-export type Face = { id: number; gender: 'f' | 'm' | null; source: string; n_photos: number; skor: number | null; name?: string | null; nick?: string | null; ig?: string | null; tt?: string | null }
+export type Face = { id: number; gender: 'f' | 'm' | null; source: string; n_photos: number; skor: number | null; name?: string | null; nick?: string | null; ig?: string | null; tt?: string | null; video?: string | null }
 // People whose photo gave no usable face: listed so the admin can check them in the form by hand.
 export type Unreadable = { id: number; row: number | null; gender: 'f' | 'm' | null; reason: string; name?: string | null; nick?: string | null }
 // Full name, with the nickname when it adds something.
