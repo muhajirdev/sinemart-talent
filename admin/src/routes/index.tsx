@@ -397,10 +397,11 @@ function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove }:
           <div className={`score ${out ? 'bad' : 'good'}`}>{face.skor == null ? '–' : Math.round(face.skor)}</div>
           <div>
             <div className="vname">{displayName(face) ?? 'Tanpa nama'}</div>
-            {(face.ig || face.tt) && (
+            {(face.ig || face.tt || face.video) && (
               <div className="socials">
                 {face.ig && <a href={igUrl(face.ig)} target="_blank" rel="noopener noreferrer">Instagram {handleLabel(face.ig)}</a>}
                 {face.tt && <a href={ttUrl(face.tt)} target="_blank" rel="noopener noreferrer">TikTok {handleLabel(face.tt)}</a>}
+                {face.video && <a href={face.video} target="_blank" rel="noopener noreferrer">Video perkenalan</a>}
               </div>
             )}
             <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
