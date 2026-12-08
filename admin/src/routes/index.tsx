@@ -8,7 +8,12 @@ import { EXPORT_HEAD, GENDER, displayName, PRESET_TAGS, exportCells, exportCsv, 
 // link opens the same source, gender and cutoff.
 // 2026-11-24 (Muajir: "so we can change and choose the right taste"): taste =
 // score everyone by one rater's own picks instead of the whole team's.
-type Search = { source?: string; taste?: string; tag?: string; q?: string; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | 'tidak-terbaca' }
+// 2026-12-08 (Muajir: "the UX should be optimized more on filtering out"): one tap on a
+// photo's ✕ tags it Tidak cocok and it leaves every list for the Dibuang tab; lowest
+// score first by default; tick several and drop them at once.
+type Search = { source?: string; taste?: string; tag?: string; q?: string; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | 'dibuang' | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
+
+const REJECT = 'Tidak cocok'
 
 export const Route = createFileRoute('/')({
   validateSearch: (s: Record<string, unknown>): Search => ({
@@ -18,7 +23,8 @@ export const Route = createFileRoute('/')({
     q: s.q == null || s.q === '' ? undefined : String(s.q),
     g: s.g === 'f' || s.g === 'all' ? s.g : 'm',
     cut: Math.max(0, Math.min(100, Number(s.cut) || 0)),
-    tab: s.tab === 'tersaring' || s.tab === 'semua' || s.tab === 'tidak-terbaca' ? s.tab : 'lolos',
+    tab: s.tab === 'tersaring' || s.tab === 'semua' || s.tab === 'dibuang' || s.tab === 'tidak-terbaca' ? s.tab : 'lolos',
+    urut: s.urut === 'atas' ? 'atas' : 'bawah',
   }),
   component: Page,
 })
@@ -78,6 +84,10 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [marks, setMarks] = useState<Map<number, 'suka' | 'tidak'>>(new Map())
   const [reload, setReload] = useState(0)
   const [tags, setTags] = useState<Map<number, string[]>>(new Map())
+  const [picked, setPicked] = useState<Set<number>>(new Set())
+  const [undo, setUndo] = useState<{ ids: number[]; on: boolean } | null>(null)
+  useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 7000); return () => clearTimeout(t) }, [undo])
+  useEffect(() => setPicked(new Set()), [search.tab, search.source, search.g, search.tag, search.q])
   const [cut, setCut] = useState(search.cut) // follows the slider at once; the URL catches up
   useEffect(() => setCut(search.cut), [search.cut])
   useEffect(() => { const t = setTimeout(() => cut !== search.cut && set({ cut }), 250); return () => clearTimeout(t) }, [cut, search.cut, set])
@@ -119,11 +129,27 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     const r = await post('/api/casting/tag', { id: f.id, tag, on })
     if (!r.ok) setReload((x) => x + 1) // didn't save: show what the server has
   }
-  const scored = useMemo(() => faces.filter((f) => f.skor != null), [faces])
+  // Drop (or bring back) many at once; the undo toast reverses the last one.
+  async function reject(ids: number[], on: boolean, toast = true) {
+    const todo = ids.filter((id) => (tags.get(id) ?? []).includes(REJECT) !== on)
+    if (!todo.length) return
+    setTags((m) => { const n = new Map(m); for (const id of todo) { const cur = n.get(id) ?? []; n.set(id, on ? [...cur, REJECT] : cur.filter((t) => t !== REJECT)) } return n })
+    setPicked(new Set())
+    if (toast) setUndo({ ids: todo, on })
+    const rs = await Promise.all(todo.map((id) => post('/api/casting/tag', { id, tag: REJECT, on }).catch(() => ({ ok: false }))))
+    if (rs.some((x) => !x.ok)) setReload((x) => x + 1)
+  }
+  const isOut = useCallback((f: Face) => (tags.get(f.id) ?? []).includes(REJECT), [tags])
+  // Dropped people leave every list (unless the Tidak cocok tag itself is picked as the filter).
+  const binned = useMemo(() => faces.filter(isOut), [faces, isOut])
+  const active = useMemo(() => (search.tag === REJECT ? faces : faces.filter((f) => !isOut(f))), [faces, isOut, search.tag])
+  const scored = useMemo(() => active.filter((f) => f.skor != null), [active])
   const kept = useMemo(() => scored.filter((f) => f.skor! >= cut), [scored, cut])
   const dropped = useMemo(() => scored.filter((f) => f.skor! < cut), [scored, cut])
   const unread = useMemo(() => (data?.unreadable ?? []).filter((u) => search.g === 'all' || u.gender === search.g), [data, search.g])
-  const shown = build ? faces : search.tab === 'lolos' ? kept : search.tab === 'tersaring' ? dropped : faces
+  const tabList = search.tab === 'lolos' ? kept : search.tab === 'tersaring' ? dropped : search.tab === 'dibuang' ? binned : active
+  const shown = useMemo(() => (build ? faces : search.urut === 'atas' ? tabList
+    : [...tabList].sort((a, b) => (a.skor ?? 999) - (b.skor ?? 999))), [build, faces, tabList, search.urut])
   const current = data?.tastes?.find((t) => t.key === data.taste)
   const mark = (f: Face) => setMarks((m) => {
     const n = new Map(m), v = m.get(f.id)
@@ -163,7 +189,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     a.click()
   }
   const base = `${search.source ?? 'semua'}${g}${search.tag ? `-${search.tag.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''}`
-  const rows = (): ExportRow[] => faces.map((f) => ({ f, status: f.skor == null ? 'Belum ada skor' : f.skor >= cut ? 'Lolos' : 'Tersaring', tags: tags.get(f.id) ?? [] }))
+  const rows = (): ExportRow[] => faces.map((f) => ({ f, status: isOut(f) ? 'Dibuang' : f.skor == null ? 'Belum ada skor' : f.skor >= cut ? 'Lolos' : 'Tersaring', tags: tags.get(f.id) ?? [] }))
   async function downloadExcel() {
     const { default: writeXlsxFile } = await import('write-excel-file/browser')
     const bold = (v: string) => ({ value: v, fontWeight: 'bold' as const })
@@ -237,9 +263,10 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
             <div className="stats">
               <div><b className="good">{kept.length}</b><span>Lolos</span></div>
               <div><b className="bad">{dropped.length}</b><span>Tersaring</span></div>
-              <div><b>{faces.length}</b><span>Total</span></div>
+              <div><b>{active.length}</b><span>Total</span></div>
             </div>
-            {faces.length > scored.length && <p className="muted small">{faces.length - scored.length} belum ada skor.</p>}
+            {active.length > scored.length && <p className="muted small">{active.length - scored.length} belum ada skor.</p>}
+            {binned.length > 0 && search.tag !== REJECT && <p className="muted small">{binned.length} dibuang (tidak dihitung).</p>}
             <button className="primary wide" disabled={!faces.length} onClick={downloadExcel}>Unduh Excel ({faces.length} orang + status)</button>
             <div className="presets dl">
               <span className="muted">Atau</span>
@@ -266,26 +293,54 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               {!build && <input className="search" type="search" placeholder="Cari nama atau nomor pelamar…" defaultValue={search.q ?? ''}
                 onChange={(e) => set({ q: e.target.value.trim() || undefined })} />}
               {!build && <nav className="tabs">
-                {([['lolos', `Lolos · ${kept.length}`], ['tersaring', `Tersaring · ${dropped.length}`], ['semua', `Semua · ${faces.length}`], ...(unread.length ? [['tidak-terbaca', `Foto tidak terbaca · ${unread.length}`] as const] : [])] as const).map(([t, label]) => (
+                {([['lolos', `Lolos · ${kept.length}`], ['tersaring', `Tersaring · ${dropped.length}`], ['semua', `Semua · ${active.length}`], ['dibuang', `Dibuang · ${binned.length}`], ...(unread.length ? [['tidak-terbaca', `Foto tidak terbaca · ${unread.length}`] as const] : [])] as const).map(([t, label]) => (
                   <button key={t} aria-pressed={search.tab === t} onClick={() => set({ tab: t })}>{label}</button>
                 ))}
               </nav>}
               {search.tab === 'tidak-terbaca' && !build ? (
                 <Unread list={unread} onDownload={() => save(unreadableCsv(unread), `foto-tidak-terbaca-${search.source ?? 'semua'}${g}.csv`)} />
               ) : (
+              <>
+              {!build && (
+                <div className="sortrow">
+                  <button className="chip" onClick={() => set({ urut: search.urut === 'atas' ? 'bawah' : 'atas' })}>Urut: {search.urut === 'atas' ? 'skor tertinggi dulu' : 'skor terendah dulu'} ⇅</button>
+                  <span className="muted small">{search.tab === 'dibuang' ? 'Ketuk ↺ untuk mengembalikan.' : 'Ketuk ✕ untuk membuang. Centang beberapa untuk buang sekaligus.'}</span>
+                </div>
+              )}
+              {!build && picked.size > 0 && (
+                <div className="selbar">
+                  <b>{picked.size} dipilih</b>
+                  {search.tab === 'dibuang'
+                    ? <button className="go keep" onClick={() => reject([...picked], false)}>↺ Kembalikan {picked.size} orang</button>
+                    : <button className="go" onClick={() => reject([...picked], true)}>✕ Buang {picked.size} orang</button>}
+                  <button className="ghost" onClick={() => setPicked(new Set(shown.map((f) => f.id)))}>Pilih semua ({shown.length})</button>
+                  <button className="ghost" onClick={() => setPicked(new Set())}>Batal pilih</button>
+                </div>
+              )}
               <div className={`grid${loading ? ' dim' : ''}`}>
                 {shown.map((f) => (
-                  <Tile key={f.id} f={f} tags={tags.get(f.id)} img={img} out={f.skor == null || f.skor < cut} onOpen={build ? mark : setOpen} showOut={search.tab === 'semua' && !build} mark={build ? marks.get(f.id) : undefined} />
+                  <Tile key={f.id} f={f} tags={tags.get(f.id)} img={img} out={f.skor == null || f.skor < cut} onOpen={build ? mark : setOpen} showOut={search.tab === 'semua' && !build} mark={build ? marks.get(f.id) : undefined}
+                    binned={search.tab === 'dibuang'} picked={picked.has(f.id)}
+                    onReject={build ? undefined : () => reject([f.id], search.tab !== 'dibuang')}
+                    onPick={build ? undefined : () => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })} />
                 ))}
                 {!shown.length && <p className="muted">Tidak ada pelamar di sini.</p>}
               </div>
+              </>
               )}
             </>
           )}
         </main>
       </div>
 
-      {open && <Viewer list={shown.includes(open) ? shown : scored} face={open} cut={cut} img={img} tags={tags.get(open.id) ?? []} allTags={tagCounts.map(([t]) => t)} onTag={(t) => toggleTag(open, t)} onClose={() => setOpen(null)} onMove={setOpen} />}
+      {open && <Viewer list={shown.includes(open) ? shown : scored} face={open} cut={cut} img={img} tags={tags.get(open.id) ?? []} allTags={tagCounts.map(([t]) => t)} onTag={(t) => toggleTag(open, t)} onClose={() => setOpen(null)} onMove={setOpen}
+        onReject={(f) => reject([f.id], !isOut(f))} />}
+      {undo && (
+        <div className="toast">
+          <span>{undo.ids.length === 1 ? `#${undo.ids[0]}` : `${undo.ids.length} orang`} {undo.on ? 'dibuang' : 'dikembalikan'}</span>
+          <button onClick={() => { reject(undo.ids, !undo.on, false); setUndo(null) }}>Urungkan</button>
+        </div>
+      )}
     </div>
   )
 }
@@ -353,9 +408,10 @@ function Strip({ title, tone, faces, img, onOpen }: { title: string; tone: 'good
   )
 }
 
-function Tile({ f, tags, img, out, showOut, onOpen, mark }: { f: Face; tags?: string[]; img: ImgFn; out: boolean; showOut: boolean; onOpen: (f: Face) => void; mark?: 'suka' | 'tidak' }) {
+function Tile({ f, tags, img, out, showOut, onOpen, mark, binned, picked, onReject, onPick }: { f: Face; tags?: string[]; img: ImgFn; out: boolean; showOut: boolean; onOpen: (f: Face) => void; mark?: 'suka' | 'tidak'; binned?: boolean; picked?: boolean; onReject?: () => void; onPick?: () => void }) {
   return (
-    <button className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}`} onClick={() => onOpen(f)}>
+    <div className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}${picked ? ' picked' : ''}${onPick ? ' can-pick' : ''}`}>
+    <button className="open" onClick={() => onOpen(f)}>
       <img src={img(f.id)} alt="" loading="lazy" />
       {mark && <span className="badge">{mark === 'suka' ? 'Suka' : 'Tidak'}</span>}
       {!mark && !!tags?.length && <span className="tagbadge" title={tags.join(', ')}>{tags[0]}{tags.length > 1 ? ` +${tags.length - 1}` : ''}</span>}
@@ -365,20 +421,25 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark }: { f: Face; tags?: st
       </div>
       {displayName(f) && <div className="name" title={displayName(f)!}>{displayName(f)}</div>}
     </button>
+    {onPick && <button className="pick" aria-pressed={!!picked} aria-label="Pilih" onClick={onPick}>{picked ? '✓' : ''}</button>}
+    {onReject && <button className={`rej${binned ? ' back' : ''}`} aria-label={binned ? 'Kembalikan' : 'Buang'} title={binned ? 'Kembalikan' : 'Buang (Tidak cocok)'} onClick={onReject}>{binned ? '↺' : '✕'}</button>}
+    </div>
   )
 }
 
-function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove }: { list: Face[]; face: Face; cut: number; img: ImgFn; tags: string[]; allTags: string[]; onTag: (t: string) => void; onClose: () => void; onMove: (f: Face) => void }) {
+function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove, onReject }: { list: Face[]; face: Face; cut: number; img: ImgFn; tags: string[]; allTags: string[]; onTag: (t: string) => void; onClose: () => void; onMove: (f: Face) => void; onReject: (f: Face) => void }) {
   const [typed, setTyped] = useState('')
   const [n, setN] = useState(-1) // -1 = face crop, 0.. = whole photos
   useEffect(() => setN(-1), [face])
   const i = list.indexOf(face)
   const go = useCallback((d: number) => { const j = i + d; if (j >= 0 && j < list.length) onMove(list[j]) }, [i, list, onMove])
+  // Buang (or bring back) and go straight to the next person.
+  const drop = useCallback(() => { const next = list[i + 1] ?? list[i - 1]; onReject(face); if (next && next !== face) onMove(next); else onClose() }, [i, list, face, onReject, onMove, onClose])
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; if (e.key === 'Escape') onClose(); if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1) }
+    const k = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; if (e.key === 'Escape') onClose(); if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); if (e.key === 'x' || e.key === 'X') drop() }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [go, onClose])
+  }, [go, onClose, drop])
   const row = formRow(face)
   const out = face.skor == null || face.skor < cut
   return (
@@ -409,6 +470,7 @@ function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove }:
             <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Tag lain…" maxLength={30} />
           </form>
         </div>
+        <button className={`dropbtn${tags.includes(REJECT) ? ' back' : ''}`} onClick={drop}>{tags.includes(REJECT) ? '↺ Kembalikan' : '✕ Buang, lanjut'} <kbd>X</kbd></button>
         <div className="nav">
           <button className="chip" disabled={i <= 0} onClick={() => go(-1)}>‹ Sebelumnya</button>
           <span className="muted small">{i + 1} / {list.length}</span>

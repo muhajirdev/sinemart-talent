@@ -142,3 +142,23 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 10px
 .tile .name { padding: 0 9px 8px; margin-top: -3px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vname { font-size: 18px; font-weight: 700; line-height: 1.2; }
 .search { width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); margin-bottom: 10px; font-size: 15px; }
+
+/* 2026-12-08: filtering out fast (✕ per photo, bulk pick, Dibuang tab, undo) */
+.tile > .open { display: block; width: 100%; text-align: left; }
+.tile .rej, .tile .pick { position: absolute; top: 6px; display: grid; place-items: center; font-weight: 700; box-shadow: 0 1px 4px #0005; }
+.tile .rej { right: 6px; width: 34px; height: 34px; border-radius: 50%; background: var(--bad); color: #fff; font-size: 17px; opacity: .92; }
+.tile .rej:hover { opacity: 1; transform: scale(1.08); }
+.tile .rej.back { background: var(--good); }
+.tile .pick { left: 6px; width: 24px; height: 24px; border-radius: 6px; background: #fffe; border: 2px solid #9a948a; color: #fff; font-size: 14px; }
+.tile.picked { outline: 3px solid var(--bad); outline-offset: -3px; }
+.tile.picked .pick { background: var(--bad); border-color: var(--bad); }
+.tile.can-pick .tagbadge { left: 36px; max-width: calc(100% - 80px); }
+.sortrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: -4px 0 12px; }
+.selbar { position: sticky; top: 8px; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--bad-soft); border: 1px solid var(--bad); border-radius: 12px; padding: 8px 12px; margin: 0 0 12px; }
+.selbar .go { background: var(--bad); color: #fff; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
+.selbar .go.keep { background: var(--good); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: #1d1b18; color: #fff; padding: 12px 18px; border-radius: 12px; display: flex; gap: 16px; align-items: center; box-shadow: 0 6px 20px #0005; font-size: 15px; }
+.toast button { color: var(--accent); font-weight: 700; }
+.dropbtn { background: var(--bad); color: #fff; border-radius: 10px; padding: 11px; font-weight: 600; font-size: 15px; }
+.dropbtn.back { background: var(--good); }
+.dropbtn kbd { font: inherit; font-size: 12px; opacity: .8; border: 1px solid #fff8; border-radius: 4px; padding: 0 5px; margin-left: 6px; }
