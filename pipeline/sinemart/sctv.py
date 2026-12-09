@@ -304,6 +304,34 @@ def write_details(header: list[str], rows: list[list[str]]) -> bool:
     return r2_put(f"casting/details/{TAG}.json", data=json.dumps(out, ensure_ascii=False).encode(), ctype="application/json")
 
 
+def wa_number(cell: str) -> str:
+    """A form phone ("0812-3456 7890", "+62 812...", "812...") as 62xxxxxxxxx for wa.me, or ""."""
+    d = re.sub(r"\D", "", cell.split("/")[0])
+    if d.startswith("0"):
+        d = "62" + d[1:]
+    elif d.startswith("8"):
+        d = "62" + d
+    return d if 10 <= len(d) <= 15 and d.startswith("62") else ""
+
+
+def write_contacts(header: list[str], rows: list[list[str]]) -> bool:
+    """R2 casting/contacts/<TAG>.json: id -> [phone as typed, wa number, email].
+    2026-12-09 Muajir: "kontak email phone number render ... wa.me url etc as well", so the team can
+    reach people from the casting page. Kept in its own file that only the password-protected casting
+    page can read (the worker wants the CONTACTS_KEY header), never in names/details."""
+    low = [h.lower() for h in header]
+    phone = next((i for i, h in enumerate(low) if h.startswith("nomor handphone")), None)
+    mails = [i for i, h in enumerate(low) if "email" in h]
+    cell = lambda r, i: " ".join((r[i] if i is not None and i < len(r) else "").split())[:80]  # noqa: E731
+    out = {}
+    for n, r in enumerate(rows):
+        ph = cell(r, phone)
+        mail = next((cell(r, i) for i in mails if "@" in cell(r, i)), "")
+        if ph or mail:
+            out[str(ID_BASE + n)] = [ph, wa_number(ph), mail]
+    return r2_put(f"casting/contacts/{TAG}.json", data=json.dumps(out, ensure_ascii=False).encode(), ctype="application/json")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("sheet_id")
@@ -339,6 +367,7 @@ def main(argv: list[str] | None = None) -> None:
     if not a.dry_run:
         print("names updated" if write_names(header, rows) else "names upload FAILED")
         print("details updated" if write_details(header, rows) else "details upload FAILED")
+        print("contacts updated" if write_contacts(header, rows) else "contacts upload FAILED")
     if not new:
         return
 

@@ -20,6 +20,8 @@ type DTab = 'shortlist' | 'panggil' | 'ragu' | 'dibuang'
 type Search = { source?: string; taste?: string; tag?: string; q?: string; day?: string; ada?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
 
 const REJECT = 'Tidak cocok'
+type Contact = { phone: string | null; wa: string | null; email: string | null }
+const CONTACTS = new Map<number, Contact>()
 const CACHE_PREFIX = 'casting.data:'
 const LAST_SOURCE = 'casting.source'
 const DECISIONS: string[] = ['Shortlist', 'Panggil casting', 'Ragu', REJECT]
@@ -61,7 +63,7 @@ function Page() {
   }, [])
   if (!ready) return <div className="center muted">Memuat…</div>
   if (!token) return <Login onToken={(t) => { try { localStorage.setItem(TOKEN_KEY, t) } catch {} setToken(t) }} />
-  return <Admin token={token} onLogout={() => { try { for (const k of Object.keys(localStorage)) if (k === TOKEN_KEY || k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k) } catch {} setToken(null) }} />
+  return <Admin token={token} onLogout={() => { fetch('/api/logout', { method: 'POST' }).catch(() => {}); try { for (const k of Object.keys(localStorage)) if (k === TOKEN_KEY || k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k) } catch {} setToken(null) }} />
 }
 
 function Login({ onToken }: { onToken: (t: string) => void }) {
@@ -603,6 +605,21 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
     for (const nb of [list[i + 1], list[i + 2], list[i - 1]]) if (nb) { load(nb); new Image().src = img(nb.id) }
     return () => { live = false }
   }, [face, token]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Contact (phone, WhatsApp, email): behind the casting password, see server.ts.
+  const [contact, setContact] = useState<Contact | 'pass' | null>(CONTACTS.get(face.id) ?? null)
+  useEffect(() => {
+    let live = true
+    if (CONTACTS.has(face.id)) { setContact(CONTACTS.get(face.id)!); return }
+    setContact(null)
+    fetch(`/api/casting/contact?source=${encodeURIComponent(face.source)}&id=${face.id}`, { headers: { 'x-rater-token': token } })
+      .then(async (r) => {
+        if (r.status === 401) { if (live) setContact('pass'); return }
+        const d = (await r.json()) as { contact?: Contact | null }
+        const c = d.contact ?? { phone: null, wa: null, email: null }
+        CONTACTS.set(face.id, c); if (live) setContact(c)
+      }).catch(() => {})
+    return () => { live = false }
+  }, [face, token])
   const go = useCallback((d: number) => { const j = i + d; if (j >= 0 && j < list.length) onMove(list[j]) }, [i, list, onMove])
   // Decide (tapping the current decision again clears it) and go straight to the next person.
   const dec = decisionOf(tags)
@@ -681,6 +698,15 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
                 {face.video && <a href={face.video} target="_blank" rel="noopener noreferrer">{isVideo(face) ? 'Video perkenalan' : `File di kolom video (${KIND_LABEL[face.vkind ?? ''] ?? 'bukan video'})`}</a>}
               </div>
             )}
+            {contact === 'pass'
+              ? <p className="muted small">Keluar lalu masuk lagi untuk melihat kontak.</p>
+              : contact && (contact.phone || contact.email) && (
+                <div className="contact">
+                  {contact.wa && <a className="wa" href={`https://wa.me/${contact.wa}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
+                  {contact.phone && <a href={`tel:${contact.wa ? '+' + contact.wa : contact.phone}`}>{contact.phone}</a>}
+                  {contact.email && <a href={`mailto:${contact.email}`}>{contact.email}</a>}
+                </div>
+              )}
             <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
             <div className="muted small">#{face.id}{row ? ` · baris ${row} di form` : ''} · {face.gender ? GENDER[face.gender] : '–'} · {sourceName(face.source)}</div>
             <dl className={`details${details ? '' : ' loading'}`}>
@@ -714,7 +740,7 @@ function Builder({ marks, onSave, onCancel }: { marks: Map<number, 'suka' | 'tid
   const [error, setError] = useState('')
   const suka = [...marks.values()].filter((v) => v === 'suka').length
   const tidak = marks.size - suka
-  const ready = suka >= PHOTO_MIN && tidak >= PHOTO_MIN && name.trim().length > 0
+  const ready = suka >= PHOTO_MIN && name.trim().length > 0
   async function save() {
     setBusy(true); setError('')
     setError(await onSave(name.trim()).catch(() => 'Gagal menyimpan. Coba lagi.'))
@@ -722,10 +748,10 @@ function Builder({ marks, onSave, onCancel }: { marks: Map<number, 'suka' | 'tid
   }
   return (
     <section className="builder">
-      <p className="build-hint">Arahkan ke foto, lalu pilih <b className="good">Suka</b> atau <b className="bad">Tidak</b>. Minimal {PHOTO_MIN} Suka dan {PHOTO_MIN} Tidak. Klik foto untuk lihat lebih besar.</p>
+      <p className="build-hint">Arahkan ke foto, lalu pilih <b className="good">Suka</b> atau <b className="bad">Tidak</b>. Minimal {PHOTO_MIN} Suka. Pilihan Tidak opsional, tapi membuat taste lebih tajam. Klik foto untuk lihat lebih besar.</p>
       <div className="build-bar">
         <span className="cnt"><b className={suka >= PHOTO_MIN ? 'good' : ''}>{suka}</b>/{PHOTO_MIN} Suka</span>
-        <span className="cnt"><b className={tidak >= PHOTO_MIN ? 'bad' : ''}>{tidak}</b>/{PHOTO_MIN} Tidak</span>
+        <span className="cnt"><b className={tidak ? 'bad' : ''}>{tidak}</b> Tidak</span>
         <input placeholder="Nama taste, mis. Pemeran utama" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
         <button className="primary" disabled={!ready || busy} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan taste'}</button>
         <button className="ghost" onClick={onCancel}>Batal</button>
