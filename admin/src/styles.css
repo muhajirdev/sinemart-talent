@@ -289,3 +289,11 @@ kbd, .actions kbd, .decide kbd, .dropbtn kbd { font: 500 11px/16px var(--mono); 
 .contact a.wa { flex: none; }
 .tile .place { font-size: 12px; line-height: 16px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip[aria-pressed="true"]:hover:not(:disabled) { background: var(--fg); color: var(--bg); opacity: .88; }
+.recap { max-height: 360px; overflow: auto; margin: 0 0 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.recap .list { border: 0; border-radius: 0; font-size: 13px; }
+.recap th { position: sticky; top: 0; background: var(--panel); white-space: nowrap; }
+.recap td:not(:first-child), .recap th:not(:first-child) { text-align: right; font-family: var(--mono); }
+.recap tbody tr { cursor: pointer; }
+.recap tbody tr:hover { background: var(--raised); }
+.recap tr[aria-selected="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--fg); }
+.recap td.zero { color: var(--muted); }
