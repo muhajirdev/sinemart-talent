@@ -338,4 +338,8 @@ CLOUDFLARE_API_TOKEN=... python -m sinemart.sctv <RESPONSES_SHEET_ID> /tmp/sctv 
 New people land as a test batch (`source = 'sctv-mencari-bintang-2026'`,
 ids 910000 + response index); those with no usable face go on the casting
 page's "Foto tidak terbaca" list (R2 `casting/unreadable/<source>.json`).
+Each run also loads the new people's whole photos (close-up, then full body)
+for the casting viewer; `--photos-only` backfills them for people already in
+the app (done 2026-12-08). Names, IG/TikTok and the intro video link go to R2
+`casting/names/<source>.json` on every run.
 Details in `pipeline/sinemart/sctv.py`.

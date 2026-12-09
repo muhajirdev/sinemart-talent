@@ -15,3 +15,9 @@ def test_short_link_kept_and_junk_dropped():
     assert social("https://vt.tiktok.com/ZSabc/", "", "tiktok") == "https://vt.tiktok.com/ZSabc/"
     for junk in ("-", "Tidak dikunci", "Private", "ya", "https://www.instagram.com/reel/abc"):
         assert social(junk, "", "instagram") == ""
+
+
+def test_video_link():
+    from sinemart.sctv import video
+    assert video("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWx") == "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWx/view"
+    assert video("-") == ""

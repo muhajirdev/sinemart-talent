@@ -123,6 +123,40 @@ def download(fid: str, out: Path) -> bool:
     return False
 
 
+def load_photos(people: dict[int, list[tuple[str, Path]]], work: Path) -> int:
+    """Whole photos for the casting viewer (2026-12-08, Muajir: "when clicked we
+    should be able to see their foto lain nya"): close-up first, then full body,
+    resized like sinemart.crop, to R2 photos/ and the photos table. Returns rows written."""
+    import cv2
+
+    from .crop import VIEW_MAX
+
+    (work / "view").mkdir(parents=True, exist_ok=True)
+    rows, files = [], []
+    for aid, photos in sorted(people.items()):
+        n = 0
+        for kind, path in photos:
+            img = cv2.imread(str(path))
+            if img is None:
+                continue
+            s = VIEW_MAX / max(img.shape[:2])
+            if s < 1:
+                img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+            out = work / "view" / f"{aid}-{kind}.jpg"
+            cv2.imwrite(str(out), img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+            files.append(out)
+            rows.append(f"({aid},{n},'{kind}','photos/{out.name}',0)")
+            n += 1
+    with cf.ThreadPoolExecutor(8) as ex:
+        up = list(ex.map(lambda f: r2_put(f"photos/{f.name}", f), files))
+    print(f"uploaded {sum(up)}/{len(files)} whole photos")
+    # Only rows whose photo made it to R2, so the viewer never shows a broken image.
+    rows = [r for r, ok in zip(rows, up) if ok]
+    for k in range(0, len(rows), 100):
+        d1("INSERT OR REPLACE INTO photos (applicant_id,n,kind,image_key,face_ok) VALUES " + ",".join(rows[k:k + 100]))
+    return len(rows)
+
+
 def crop(manifest: Path, root: Path, out: Path, yunet: str, seg: str | None, loose: bool) -> dict[int, list[str]]:
     """Run sinemart.crop; returns each person's rejection reasons (empty = usable)."""
     from . import crop as c
@@ -164,25 +198,63 @@ def social(link: str, user: str, site: str) -> str:
     return ""
 
 
+def video(cell: str) -> str:
+    """The intro video's Drive link from the form, or "" (one link; anything else is dropped)."""
+    m = FILE_ID.search(cell)
+    return f"https://drive.google.com/file/d/{m[1]}/view" if m else ""
+
+
 def write_names(header: list[str], rows: list[list[str]]) -> bool:
     """Names for the casting page (R2 casting/names/<TAG>.json: id -> [full
-    name, nickname, instagram, tiktok], whitespace collapsed, 80 chars max).
+    name, nickname, instagram, tiktok, intro video link], whitespace collapsed, 80 chars max).
     Names and public social handles only: phones and emails never leave the
-    sheet. 2026-11-25: Muajir asked for names; 2026-12-08 for IG/TikTok."""
+    sheet. 2026-11-25: Muajir asked for names; 2026-12-08 for IG/TikTok and the
+    intro video (the form's own upload link, opens in Drive)."""
     low = [h.lower() for h in header]
     find = lambda pre: next(i for i, h in enumerate(low) if h.startswith(pre))  # noqa: E731
     full, nick = find("nama lengkap"), find("nama panggilan")
     ig_user, ig_link = find("nama pengguna (username) instagram"), find("tautan profil instagram")
     tt_user, tt_link = find("nama pengguna (username) tiktok"), find("tautan profil tiktok")
+    vid = next((i for i, h in enumerate(low) if "video perkenalan" in h), None)
     cell = lambda r, i: r[i] if i < len(r) else ""  # noqa: E731
     clean = lambda r, i: " ".join(cell(r, i).split())[:80]  # noqa: E731
     names = {
         str(ID_BASE + n): [clean(r, full), clean(r, nick),
                            social(cell(r, ig_link), cell(r, ig_user), "instagram"),
-                           social(cell(r, tt_link), cell(r, tt_user), "tiktok")]
+                           social(cell(r, tt_link), cell(r, tt_user), "tiktok"),
+                           video(cell(r, vid) if vid is not None else "")]
         for n, r in enumerate(rows)
     }
     return r2_put(f"casting/names/{TAG}.json", data=json.dumps(names, ensure_ascii=False).encode(), ctype="application/json")
+
+
+# Form answers for the casting viewer's detail card (2026-12-09, Muajir: "all
+# detail mereka di detail card munculin juga"). Header prefix -> label. Never
+# phones, emails or the consent box; "Domisili" only when it reads like a place
+# (short, no digits), so street addresses stay in the sheet.
+DETAILS = [
+    ("timestamp", "Daftar"), ("umur", "Umur"), ("tinggi badan", "Tinggi / berat"),
+    ("provinsi asal", "Provinsi"), ("kota asal", "Kota"), ("domisili", "Domisili"),
+    ("deskripsikan pengalaman", "Pengalaman"), ("tautan profil media sosial lainnya", "Media sosial lain"),
+]
+
+
+def write_details(header: list[str], rows: list[list[str]]) -> bool:
+    """R2 casting/details/<TAG>.json: id -> [[label, answer], ...], empty answers left out."""
+    low = [h.lower().strip() for h in header]
+    cols = [(i, label) for pre, label in DETAILS for i, h in enumerate(low[:1] if pre == "timestamp" else low) if h.startswith(pre)][:len(DETAILS)]
+    out = {}
+    for n, r in enumerate(rows):
+        d = []
+        for i, label in cols:
+            v = " ".join((r[i] if i < len(r) else "").split())
+            if not v or v in {"-", "."}:
+                continue
+            if label == "Domisili" and (len(v) > 40 or re.search(r"\d", v)):
+                continue
+            d.append([label, v[:1500] if label == "Pengalaman" else v[:200]])
+        out[str(ID_BASE + n)] = d
+    return r2_put(f"casting/details/{TAG}.json", data=json.dumps(out, ensure_ascii=False).encode(), ctype="application/json")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -192,12 +264,26 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--yunet", required=True)
     ap.add_argument("--seg")
     ap.add_argument("--dry-run", action="store_true", help="crop and score, write nothing to the app")
+    ap.add_argument("--photos-only", action="store_true", help="backfill whole photos for people already in the app")
     a = ap.parse_args(argv)
     work = Path(a.work)
     (work / "photos").mkdir(parents=True, exist_ok=True)
 
     header, rows = read_form(a.sheet_id)
     col = columns(header)
+    if a.photos_only:
+        done = {r["applicant_id"] for r in d1(f"SELECT DISTINCT applicant_id FROM photos WHERE applicant_id >= {ID_BASE} AND applicant_id < {ID_BASE + 100_000}")}
+        todo = [r["id"] - ID_BASE for r in d1(f"SELECT id FROM applicants WHERE source = '{TAG}'") if r["id"] not in done]
+        jobs = [(ID_BASE + i, kind, fid) for i in todo if i < len(rows) for kind in ("close", "body") if (fid := first_id(rows[i], col[kind]))]
+        print(f"{len(todo)} people without whole photos, {len(jobs)} photos to fetch")
+        with cf.ThreadPoolExecutor(12) as ex:
+            got = list(ex.map(lambda j: (j, download(j[2], work / "photos" / f"{j[0]}-{j[1]}")), jobs))
+        people: dict[int, list[tuple[str, Path]]] = {}
+        for (aid, kind, _), ok in got:
+            if ok:
+                people.setdefault(aid, []).append((kind, work / "photos" / f"{aid}-{kind}"))
+        print(f"done: {load_photos(people, work)} whole photos added")
+        return
     have = {r["id"] for r in d1(f"SELECT id FROM applicants WHERE id >= {ID_BASE} AND id < {ID_BASE + 100_000}")}
     old_unread = json.loads(r2_get(f"casting/unreadable/{TAG}.json") or b"[]")
     tried = {u["id"] for u in old_unread}
@@ -205,6 +291,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"{len(rows)} sign-ups, {len(have)} in the app, {len(tried)} unreadable before, {len(new)} new")
     if not a.dry_run:
         print("names updated" if write_names(header, rows) else "names upload FAILED")
+        print("details updated" if write_details(header, rows) else "details upload FAILED")
     if not new:
         return
 
@@ -279,6 +366,11 @@ def main(argv: list[str] | None = None) -> None:
         for k in range(0, len(lines), 15):
             d1("\n".join(lines[k:k + 15]))
         loaded = len(ids)
+        people: dict[int, list[tuple[str, Path]]] = {}
+        for (aid, kind, _), ok in got:
+            if ok and aid in stage:
+                people.setdefault(aid, []).append((kind, work / "photos" / f"{aid}-{kind}"))
+        load_photos(people, work)
     elif a.dry_run:
         print(f"dry run: {len(unread)} unreadable; nothing written")
         return
