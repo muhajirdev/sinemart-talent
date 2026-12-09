@@ -15,7 +15,7 @@ import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, PRESET_TAG
 // tetap ada di list", "harus bisa di report": one decision per person; deciding takes them
 // off the list into that decision's tab; a report download groups everyone by decision.
 type DTab = 'shortlist' | 'panggil' | 'ragu' | 'dibuang'
-type Search = { source?: string; taste?: string; tag?: string; q?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
+type Search = { source?: string; taste?: string; tag?: string; q?: string; day?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
 
 const REJECT = 'Tidak cocok'
 const DECISIONS: string[] = ['Shortlist', 'Panggil casting', 'Ragu', REJECT]
@@ -31,6 +31,8 @@ export const Route = createFileRoute('/')({
     tag: s.tag == null || s.tag === '' ? undefined : String(s.tag),
     q: s.q == null || s.q === '' ? undefined : String(s.q),
     // 2026-12-09 (Muajir: "tambahin age range"): age from the form's Umur answer.
+    // 2026-12-09 (Muajir: "cutoff harian ... liat per hari"): sign-up day, YYYY-MM-DD.
+    day: typeof s.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(s.day) ? s.day : undefined,
     umin: Number(s.umin) > 0 ? Number(s.umin) : undefined,
     umax: Number(s.umax) > 0 ? Number(s.umax) : undefined,
     g: s.g === 'f' || s.g === 'all' ? s.g : 'm',
@@ -137,9 +139,16 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const img = (id: number, n?: number) => `/img/${id}${n == null ? '' : `/${n}`}?t=${encodeURIComponent(token)}`
   const faces = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g)
     && (!search.tag || (search.tag === '-' ? !tags.get(f.id)?.length : tags.get(f.id)?.includes(search.tag)))
+    && (!search.day || f.day === search.day)
     && (!(search.umin || search.umax) || (f.age != null && f.age >= (search.umin ?? 0) && f.age <= (search.umax ?? 999)))
-    && (!search.q || `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''}`.toLowerCase().includes(search.q.toLowerCase()))), [data, search.g, search.tag, search.q, search.umin, search.umax, tags])
+    && (!search.q || `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''}`.toLowerCase().includes(search.q.toLowerCase()))), [data, search.g, search.tag, search.q, search.umin, search.umax, search.day, tags])
   const noAge = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g) && f.age == null).length, [data, search.g])
+  // Sign-ups per day (this gender), newest first.
+  const days = useMemo(() => {
+    const c = new Map<string, number>()
+    for (const f of data?.faces ?? []) if (f.day && (search.g === 'all' || f.gender === search.g)) c.set(f.day, (c.get(f.day) ?? 0) + 1)
+    return [...c].sort((a, b) => b[0].localeCompare(a[0]))
+  }, [data, search.g])
   // Every tag in use (with counts in this gender), presets first.
   const tagCounts = useMemo(() => {
     const c = new Map<string, number>(PRESET_TAGS.map((t) => [t, 0]))
@@ -295,6 +304,17 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                 <button key={g} aria-pressed={search.g === g} onClick={() => set({ g })}>{g === 'all' ? 'Semua' : GENDER[g]}</button>
               ))}
             </div>
+            {days.length > 0 && <>
+              <label className="lab">Tanggal daftar</label>
+              <div className="viewrow">
+                <select value={search.day ?? ''} onChange={(e) => set({ day: e.target.value || undefined })}>
+                  <option value="">Semua tanggal</option>
+                  {days.map(([d, n]) => <option key={d} value={d}>{dayName(d)} · {n} orang</option>)}
+                </select>
+                {search.day && <button className="chip" onClick={() => { const i = days.findIndex(([d]) => d === search.day); if (i < days.length - 1) set({ day: days[i + 1][0] }) }}>‹</button>}
+                {search.day && <button className="chip" onClick={() => { const i = days.findIndex(([d]) => d === search.day); if (i > 0) set({ day: days[i - 1][0] }) }}>›</button>}
+              </div>
+            </>}
             <label className="lab">Umur</label>
             <div className="agerow">
               <input type="number" min={10} max={70} placeholder="dari" value={search.umin ?? ''} onChange={(e) => set({ umin: Number(e.target.value) || undefined })} aria-label="Umur dari" />
@@ -656,3 +676,5 @@ function Views({ views, onLoad, onSave, onRemove }: { views: { name: string; q: 
     </section>
   )
 }
+
+const dayName = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })

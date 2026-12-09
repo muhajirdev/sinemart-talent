@@ -213,9 +213,15 @@ def age(cell: str) -> str:
     return str(n) if 10 <= n <= 70 else ""
 
 
+def day(cell: str) -> str:
+    """The form's Timestamp ("11/5/2026 20:11:26", month first) as YYYY-MM-DD, or ""."""
+    m = re.match(r"\s*(\d{1,2})/(\d{1,2})/(\d{4})", cell)
+    return f"{m[3]}-{int(m[1]):02d}-{int(m[2]):02d}" if m else ""
+
+
 def write_names(header: list[str], rows: list[list[str]]) -> bool:
     """Names for the casting page (R2 casting/names/<TAG>.json: id -> [full
-    name, nickname, instagram, tiktok, intro video link, age], whitespace collapsed, 80 chars max).
+    name, nickname, instagram, tiktok, intro video link, age, sign-up day], whitespace collapsed, 80 chars max).
     Names and public social handles only: phones and emails never leave the
     sheet. 2026-11-25: Muajir asked for names; 2026-12-08 for IG/TikTok and the
     intro video (the form's own upload link, opens in Drive)."""
@@ -233,7 +239,8 @@ def write_names(header: list[str], rows: list[list[str]]) -> bool:
                            social(cell(r, ig_link), cell(r, ig_user), "instagram"),
                            social(cell(r, tt_link), cell(r, tt_user), "tiktok"),
                            video(cell(r, vid) if vid is not None else ""),
-                           age(cell(r, umur)) if umur is not None else ""]
+                           age(cell(r, umur)) if umur is not None else "",
+                           day(cell(r, 0))]  # 2026-12-09 Muajir: see applicants per day
         for n, r in enumerate(rows)
     }
     return r2_put(f"casting/names/{TAG}.json", data=json.dumps(names, ensure_ascii=False).encode(), ctype="application/json")
