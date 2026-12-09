@@ -341,7 +341,9 @@ DETAILS = [
 
 
 def write_details(header: list[str], rows: list[list[str]]) -> bool:
-    """R2 casting/details/<TAG>.json: id -> [[label, answer], ...], empty answers left out."""
+    """R2 casting/details/<TAG>.json: id -> [[label, answer], ...]. 2026-12-09 Muajir ("make sure all
+    these data show"): every field is listed, blank answers as "—". A Domisili that is a street address
+    goes to the password-only contacts file instead (write_contacts)."""
     low = [h.lower().strip() for h in header]
     cols = [(i, label) for pre, label in DETAILS for i, h in enumerate(low[:1] if pre == "timestamp" else low) if h.startswith(pre)][:len(DETAILS)]
     out = {}
@@ -350,12 +352,16 @@ def write_details(header: list[str], rows: list[list[str]]) -> bool:
         for i, label in cols:
             v = " ".join((r[i] if i < len(r) else "").split())
             if not v or v in {"-", "."}:
-                continue
-            if label == "Domisili" and (len(v) > 40 or re.search(r"\d", v)):
+                v = "—"
+            elif label == "Domisili" and is_address(v):
                 continue
             d.append([label, v[:1500] if label == "Pengalaman" else v[:200]])
         out[str(ID_BASE + n)] = d
     return r2_put(f"casting/details/{TAG}.json", data=json.dumps(out, ensure_ascii=False).encode(), ctype="application/json")
+
+
+def is_address(v: str) -> bool:
+    return len(v) > 40 or bool(re.search(r"\d", v))
 
 
 def wa_number(cell: str) -> str:
@@ -369,20 +375,23 @@ def wa_number(cell: str) -> str:
 
 
 def write_contacts(header: list[str], rows: list[list[str]]) -> bool:
-    """R2 casting/contacts/<TAG>.json: id -> [phone as typed, wa number, email].
+    """R2 casting/contacts/<TAG>.json: id -> [phone as typed, wa number, email, domisili street address].
     2026-12-09 Muajir: "kontak email phone number render ... wa.me url etc as well", so the team can
     reach people from the casting page. Kept in its own file that only the password-protected casting
     page can read (the worker wants the CONTACTS_KEY header), never in names/details."""
     low = [h.lower() for h in header]
     phone = next((i for i, h in enumerate(low) if h.startswith("nomor handphone")), None)
     mails = [i for i, h in enumerate(low) if "email" in h]
+    dom = next((i for i, h in enumerate(low) if h.startswith("domisili")), None)
     cell = lambda r, i: " ".join((r[i] if i is not None and i < len(r) else "").split())[:80]  # noqa: E731
     out = {}
     for n, r in enumerate(rows):
         ph = cell(r, phone)
         mail = next((cell(r, i) for i in mails if "@" in cell(r, i)), "")
-        if ph or mail:
-            out[str(ID_BASE + n)] = [ph, wa_number(ph), mail]
+        addr = " ".join((r[dom] if dom is not None and dom < len(r) else "").split())[:200]
+        addr = addr if addr and is_address(addr) else ""
+        if ph or mail or addr:
+            out[str(ID_BASE + n)] = [ph, wa_number(ph), mail, addr]
     return r2_put(f"casting/contacts/{TAG}.json", data=json.dumps(out, ensure_ascii=False).encode(), ctype="application/json")
 
 
