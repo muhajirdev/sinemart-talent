@@ -17,9 +17,19 @@ import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, PRESET_TAG
 // tetap ada di list", "harus bisa di report": one decision per person; deciding takes them
 // off the list into that decision's tab; a report download groups everyone by decision.
 type DTab = 'shortlist' | 'panggil' | 'ragu' | 'dibuang'
-type Search = { source?: string; taste?: string; tag?: string; q?: string; day?: string; prov?: string; ada?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
+type Search = { wil?: 'dom'; source?: string; taste?: string; tag?: string; q?: string; day?: string; prov?: string; pulau?: string; ada?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
 
 const REJECT = 'Tidak cocok'
+// 2026-12-09 (Muajir: "optionally maybe per island"): province -> island group, '-' if unknown.
+const ISLANDS: [string, string[]][] = [
+  ['Jawa', ['DKI Jakarta', 'Jawa Barat', 'Jawa Tengah', 'Jawa Timur', 'DI Yogyakarta', 'Banten']],
+  ['Sumatera', ['Aceh', 'Sumatera Utara', 'Sumatera Barat', 'Riau', 'Kepulauan Riau', 'Jambi', 'Sumatera Selatan', 'Kepulauan Bangka Belitung', 'Bengkulu', 'Lampung']],
+  ['Kalimantan', ['Kalimantan Barat', 'Kalimantan Tengah', 'Kalimantan Selatan', 'Kalimantan Timur', 'Kalimantan Utara']],
+  ['Sulawesi', ['Sulawesi Utara', 'Sulawesi Tengah', 'Sulawesi Selatan', 'Sulawesi Tenggara', 'Sulawesi Barat', 'Gorontalo']],
+  ['Bali & Nusa Tenggara', ['Bali', 'Nusa Tenggara Barat', 'Nusa Tenggara Timur']],
+  ['Maluku & Papua', ['Maluku', 'Maluku Utara', 'Papua', 'Papua Barat', 'Papua Barat Daya', 'Papua Selatan', 'Papua Tengah', 'Papua Pegunungan']],
+]
+const islandOf = (prov?: string | null) => (prov && ISLANDS.find(([, ps]) => ps.includes(prov))?.[0]) || '-'
 type Contact = { phone: string | null; wa: string | null; email: string | null }
 const CONTACTS = new Map<number, Contact>()
 const CACHE_PREFIX = 'casting.data:'
@@ -41,6 +51,9 @@ export const Route = createFileRoute('/')({
     day: typeof s.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(s.day) ? s.day : undefined,
     // 2026-12-09 (Muajir: "kuota per region"): province, or '-' for unknown.
     prov: typeof s.prov === 'string' && s.prov.length < 40 ? s.prov : undefined,
+    pulau: typeof s.pulau === 'string' && s.pulau.length < 40 ? s.pulau : undefined,
+    // 2026-12-09 (Muajir chose "both, with a switch"): count regions by Domisili instead of Provinsi asal.
+    wil: s.wil === 'dom' ? 'dom' : undefined,
     // 2026-12-09 (Muajir: "ga semua kandidat punya video ... filter yang ada foto lain, yang ada video"):
     // comma list of video / foto / sosmed.
     ada: typeof s.ada === 'string' && s.ada ? s.ada : undefined,
@@ -164,13 +177,16 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   }, [search.source, search.taste, token, reload]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const img = (id: number, n?: number) => `/img/${id}${n == null ? '' : `/${n}`}?t=${encodeURIComponent(token)}`
+  const dom = search.wil === 'dom'
+  const regionOf = (f: Face) => (dom ? f.dprov : f.prov) || null
   const faces = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g)
     && (!search.tag || (search.tag === '-' ? !tags.get(f.id)?.length : tags.get(f.id)?.includes(search.tag)))
     && (!search.day || f.day === search.day)
-    && (!search.prov || (search.prov === '-' ? !f.prov : f.prov === search.prov))
+    && (!search.prov || (search.prov === '-' ? !regionOf(f) : regionOf(f) === search.prov))
+    && (!search.pulau || islandOf(regionOf(f)) === search.pulau)
     && (!search.ada || search.ada.split(',').every((k) => HAS[k]?.(f) ?? true))
     && (!(search.umin || search.umax) || (f.age != null && f.age >= (search.umin ?? 0) && f.age <= (search.umax ?? 999)))
-    && (!search.q || fuzzy(search.q, `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''} ${f.kota ?? ''} ${f.prov ?? ''}`))), [data, search.g, search.tag, search.q, search.umin, search.umax, search.day, search.prov, search.ada, tags])
+    && (!search.q || fuzzy(search.q, `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''} ${f.kota ?? ''} ${f.prov ?? ''}`))), [data, search.g, search.tag, search.q, search.umin, search.umax, search.day, search.prov, search.pulau, search.ada, dom, tags])
   const noAge = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g) && f.age == null).length, [data, search.g])
   const hasCount = useMemo(() => Object.fromEntries(Object.entries(HAS).map(([k, fn]) => [k, (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g) && fn(f)).length])), [data, search.g])
   const adaOn = (k: string) => (search.ada ?? '').split(',').includes(k)
@@ -192,25 +208,27 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   // People per province (this gender), most first; '-' = could not tell from the form.
   const provs = useMemo(() => {
     const c = new Map<string, number>()
-    for (const f of data?.faces ?? []) if (search.g === 'all' || f.gender === search.g) c.set(f.prov || '-', (c.get(f.prov || '-') ?? 0) + 1)
+    for (const f of data?.faces ?? []) if (search.g === 'all' || f.gender === search.g) c.set(regionOf(f) || '-', (c.get(regionOf(f) || '-') ?? 0) + 1)
     return [...c].sort((a, b) => (a[0] === '-' ? 1 : b[0] === '-' ? -1 : b[1] - a[1]))
-  }, [data, search.g])
+  }, [data, search.g, dom])
   // 2026-12-09 (Muajir: "yang dipanggil, shortlist etc berapa di regional tertentu"): decisions per province
   // for this source and gender (other filters ignored, so quotas read the same whatever the list shows).
-  const [recap, setRecap] = useState(false)
+  const [recap, setRecap] = useState<'' | 'prov' | 'pulau'>('')
+  // Columns: decisions…, then (undecided only) Lolos and Tersaring at the current cutoff, then Total.
   const recapRows = useMemo(() => {
-    const m = new Map<string, number[]>()
+    const m = new Map<string, number[]>(), D = DECISIONS.length
     for (const f of data?.faces ?? []) {
       if (!(search.g === 'all' || f.gender === search.g)) continue
-      const k = f.prov || '-', row = m.get(k) ?? Array(DECISIONS.length + 2).fill(0)
-      const d = decisionOf(tags.get(f.id)), j = d ? DECISIONS.indexOf(d) : DECISIONS.length
-      row[j]++; row[DECISIONS.length + 1]++; m.set(k, row)
+      const k = recap === 'pulau' ? islandOf(regionOf(f)) : regionOf(f) || '-', row = m.get(k) ?? Array(D + 3).fill(0)
+      const d = decisionOf(tags.get(f.id))
+      if (d) row[DECISIONS.indexOf(d)]++; else if (f.skor != null && f.skor >= cut) row[D]++; else row[D + 1]++
+      row[D + 2]++; m.set(k, row)
     }
-    return [...m].sort((a, b) => (a[0] === '-' ? 1 : b[0] === '-' ? -1 : (b[1][0] + b[1][1]) - (a[1][0] + a[1][1]) || b[1][DECISIONS.length + 1] - a[1][DECISIONS.length + 1]))
-  }, [data, search.g, tags])
+    return [...m].sort((a, b) => (a[0] === '-' ? 1 : b[0] === '-' ? -1 : (b[1][0] + b[1][1]) - (a[1][0] + a[1][1]) || b[1][D + 2] - a[1][D + 2]))
+  }, [data, search.g, tags, recap, cut, dom])
   // What is narrowing the list right now (besides gender and day), for the empty-list hint.
   const narrowing = [search.ada && `Yang punya: ${search.ada.split(',').map((k) => HAS_LABEL.find(([x]) => x === k)?.[1] ?? k).join(', ')}`,
-    (search.umin || search.umax) && 'Umur', search.q && `Cari "${search.q}"`, search.tag && 'Tag'].filter(Boolean) as string[]
+    (search.umin || search.umax) && 'Umur', search.pulau && `Pulau ${search.pulau}`, search.q && `Cari "${search.q}"`, search.tag && 'Tag'].filter(Boolean) as string[]
   // Every tag in use (with counts in this gender), presets first.
   const tagCounts = useMemo(() => {
     const c = new Map<string, number>(PRESET_TAGS.map((t) => [t, 0]))
@@ -319,13 +337,19 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
       ...[...DECISIONS, null].map((d) => [d ? decisionLabel(d) : 'Belum diputuskan', count(d, 'm'), count(d, 'f'), count(d)]),
       [bold('Total'), all.filter((f) => f.gender === 'm').length, all.filter((f) => f.gender === 'f').length, all.length]]
     const sheets: unknown[] = [{ data: [[bold(`Laporan casting · ${sourceName(search.source ?? '')}`)], [new Date().toLocaleString('id-ID')], [], ...summary], sheet: 'Ringkasan', columns: [26, 10, 10, 10].map((width) => ({ width })) }]
-    // 2026-12-09 (Muajir: "kita ada kuota per region"): decisions per province.
-    const provNames = [...new Set(all.map((f) => f.prov || 'Tidak diketahui'))].sort((a, b) => (a === 'Tidak diketahui' ? 1 : b === 'Tidak diketahui' ? -1 : a.localeCompare(b)))
-    const perProv = provNames.map((p) => {
-      const inP = all.filter((f) => (f.prov || 'Tidak diketahui') === p)
-      return [p, ...DECISIONS.map((d) => inP.filter((f) => decisionOf(tags.get(f.id)) === d).length), inP.filter((f) => !decisionOf(tags.get(f.id))).length, inP.length]
-    })
-    sheets.push({ data: [['Provinsi', ...DECISIONS.map(decisionLabel), 'Belum diputuskan', 'Total'].map(bold), ...perProv], sheet: 'Per provinsi', stickyRowsCount: 1, columns: [28, 12, 16, 10, 12, 18, 10].map((width) => ({ width })) })
+    // 2026-12-09 (Muajir: "kuota per region", "summary per provinsi ... berapa yang lolos", "per island"):
+    // decisions per province and per island, plus undecided Lolos / Tersaring at the current cutoff.
+    const regionSheet = (name: string, keyOf: (f: Face) => string) => {
+      const keys = [...new Set(all.map(keyOf))].sort((a, b) => (a === 'Tidak diketahui' ? 1 : b === 'Tidak diketahui' ? -1 : a.localeCompare(b)))
+      const rows = keys.map((k) => {
+        const inK = all.filter((f) => keyOf(f) === k), open = inK.filter((f) => !decisionOf(tags.get(f.id)))
+        return [k, ...DECISIONS.map((d) => inK.filter((f) => decisionOf(tags.get(f.id)) === d).length),
+          open.filter((f) => f.skor != null && f.skor >= cut).length, open.filter((f) => f.skor == null || f.skor < cut).length, inK.length]
+      })
+      sheets.push({ data: [[name, ...DECISIONS.map(decisionLabel), `Lolos (batas ${cut})`, 'Tersaring', 'Total'].map(bold), ...rows], sheet: `Per ${name.toLowerCase()}`, stickyRowsCount: 1, columns: [26, 12, 16, 10, 12, 14, 12, 10].map((width) => ({ width })) })
+    }
+    regionSheet(dom ? 'Provinsi domisili' : 'Provinsi', (f) => regionOf(f) || 'Tidak diketahui')
+    regionSheet(dom ? 'Pulau domisili' : 'Pulau', (f) => { const i = islandOf(regionOf(f)); return i === '-' ? 'Tidak diketahui' : i })
     for (const d of DECISIONS) {
       const list = all.filter((f) => decisionOf(tags.get(f.id)) === d).sort((a, b) => (b.skor ?? -1) - (a.skor ?? -1))
       sheets.push({ data: [EXPORT_HEAD.map(bold), ...list.map((f) => exportCells({ f, status: decisionLabel(d), tags: tags.get(f.id) ?? [] }))], sheet: decisionLabel(d), stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 6, 24, 7, 14, 28].map((width) => ({ width })) })
@@ -367,9 +391,13 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
             <Seg label="Gender" value={search.g} onChange={(g) => set({ g })} options={[{ value: 'm', label: GENDER.m }, { value: 'f', label: GENDER.f }, { value: 'all', label: 'Semua' }]} />
             {days.length > 0 && <>
               {provs.length > 1 && <>
-                <label className="lab">Provinsi asal</label>
-                <Pick label="Provinsi asal" value={search.prov ?? ''} onChange={(v) => set({ prov: v || undefined })}
+                <label className="lab">Provinsi</label>
+                <Seg label="Hitung provinsi dari" value={dom ? 'dom' : 'asal'} onChange={(v) => set({ wil: v === 'dom' ? 'dom' : undefined, prov: undefined, pulau: undefined })}
+                  options={[{ value: 'asal', label: 'Asal' }, { value: 'dom', label: 'Domisili' }]} />
+                <div style={{ height: 8 }} />
+                <Pick label={dom ? 'Provinsi domisili' : 'Provinsi asal'} value={search.prov ?? ''} onChange={(v) => set({ prov: v || undefined })}
                   options={[{ value: '', label: 'Semua provinsi' }, ...provs.map(([p, n]) => ({ value: p, label: `${p === '-' ? 'Tidak diketahui' : p} · ${n}` }))]} />
+                {search.pulau && <div className="presets" style={{ marginTop: 8 }}><button className="chip" aria-pressed onClick={() => set({ pulau: undefined })}>Pulau {search.pulau} ✕</button></div>}
               </>}
               <label className="lab">Tanggal daftar</label>
               <div className="viewrow">
@@ -453,17 +481,19 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               {!build && (
                 <>
                 <div className="sortrow">
-                  <button className="chip" aria-pressed={recap} onClick={() => setRecap((r) => !r)}>Rekap per provinsi</button>
+                  <button className="chip" aria-pressed={recap === 'prov'} onClick={() => setRecap((r) => (r === 'prov' ? '' : 'prov'))}>Rekap per provinsi</button>
+                  <button className="chip" aria-pressed={recap === 'pulau'} onClick={() => setRecap((r) => (r === 'pulau' ? '' : 'pulau'))}>Rekap per pulau</button>
                   <button className="chip" onClick={() => set({ urut: search.urut === 'atas' ? 'bawah' : 'atas' })}>Urut: {search.urut === 'atas' ? 'skor tertinggi dulu' : 'skor terendah dulu'} ⇅</button>
                   <span className="muted small">{tabD ? '↺ mengembalikan ke daftar' : '✕ buang · buka foto untuk Foto → Video → Instagram · centang untuk banyak sekaligus'}</span>
                 </div>
                 {recap && (
                   <div className="recap">
                     <table className="list">
-                      <thead><tr><th>Provinsi</th>{DECISIONS.map((d) => <th key={d}>{decisionLabel(d)}</th>)}<th>Belum</th><th>Total</th></tr></thead>
+                      <thead><tr><th>{recap === 'pulau' ? 'Pulau' : 'Provinsi'}</th>{DECISIONS.map((d) => <th key={d}>{decisionLabel(d)}</th>)}<th title="Belum diputuskan, skor di atas batas">Lolos</th><th title="Belum diputuskan, skor di bawah batas">Tersaring</th><th>Total</th></tr></thead>
                       <tbody>
                         {recapRows.map(([p, r]) => (
-                          <tr key={p} aria-selected={search.prov === p} onClick={() => set({ prov: search.prov === p ? undefined : p })}>
+                          <tr key={p} aria-selected={recap === 'pulau' ? search.pulau === p : search.prov === p}
+                            onClick={() => recap === 'pulau' ? set({ pulau: search.pulau === p ? undefined : p, prov: undefined }) : set({ prov: search.prov === p ? undefined : p, pulau: undefined })}>
                             <td>{p === '-' ? 'Tidak diketahui' : p}</td>{r.map((n, k) => <td key={k} className={n ? '' : 'zero'}>{n}</td>)}
                           </tr>
                         ))}
@@ -498,7 +528,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                     <p>Tidak ada pelamar di sini.</p>
                     {narrowing.length > 0 && !loading && <>
                       <p className="muted small">Disaring oleh {narrowing.join(' · ')}.</p>
-                      <button className="chip" onClick={() => set({ ada: undefined, umin: undefined, umax: undefined, q: undefined, tag: undefined })}>Hapus filter ini</button>
+                      <button className="chip" onClick={() => set({ ada: undefined, umin: undefined, umax: undefined, q: undefined, tag: undefined, pulau: undefined })}>Hapus filter ini</button>
                     </>}
                   </div>
                 )}
