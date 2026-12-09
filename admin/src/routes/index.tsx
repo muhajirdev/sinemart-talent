@@ -764,8 +764,8 @@ const ageLabel = (lo?: number, hi?: number) => (!lo && !hi ? 'Semua umur' : !lo 
 // 2026-12-09 (Muajir: "not all video is video, some is image, some is pdf"): only real videos count.
 const isVideo = (f: Face) => !!f.video && (f.vkind ? f.vkind === 'video' : true)
 const KIND_LABEL: Record<string, string> = { image: 'foto', pdf: 'PDF (sering CV)', doc: 'dokumen' }
-const HAS: Record<string, (f: Face) => boolean> = { video: isVideo, foto: (f) => f.n_photos > 1, sosmed: (f) => !!(f.ig || f.tt) }
-const HAS_LABEL: [string, string][] = [['video', 'Video'], ['foto', 'Foto lain'], ['sosmed', 'IG / TikTok']]
+const HAS: Record<string, (f: Face) => boolean> = { video: isVideo, foto: (f) => f.n_photos > 1, cv: (f) => f.vkind === 'pdf' || f.vkind === 'doc', sosmed: (f) => !!(f.ig || f.tt) }
+const HAS_LABEL: [string, string][] = [['video', 'Video'], ['foto', 'Foto lain'], ['cv', 'CV / dokumen'], ['sosmed', 'IG / TikTok']]
 
 // 2026-12-09 (Muajir: "search already fuzzy?"): typo-tolerant search over number, name, nickname
 // and IG/TikTok. Every typed word must match some word: as a part of it, or within 1 typo
