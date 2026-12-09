@@ -769,9 +769,9 @@ export default {
       const source = url.searchParams.get("source") || "", id = url.searchParams.get("id") || "";
       if (!source || source !== slug(source)) return json({ contact: null });
       const raw = await env.IMAGES.get(`casting/contacts/${source}.json`);
-      const all = raw ? ((await raw.json()) as Record<string, [string, string, string]>) : {};
+      const all = raw ? ((await raw.json()) as Record<string, [string, string, string, string?]>) : {};
       const c = all[id];
-      return json({ contact: c ? { phone: c[0] || null, wa: c[1] || null, email: c[2] || null } : null });
+      return json({ contact: c ? { phone: c[0] || null, wa: c[1] || null, email: c[2] || null, addr: c[3] || null } : null });
     }
     if (url.pathname === "/api/casting/tag" && req.method === "POST") return setCastingTag(req, env, who);
     if (url.pathname === "/api/casting/taste" && req.method === "POST") return saveTaste(req, env, who);

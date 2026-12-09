@@ -30,7 +30,7 @@ const ISLANDS: [string, string[]][] = [
   ['Maluku & Papua', ['Maluku', 'Maluku Utara', 'Papua', 'Papua Barat', 'Papua Barat Daya', 'Papua Selatan', 'Papua Tengah', 'Papua Pegunungan']],
 ]
 const islandOf = (prov?: string | null) => (prov && ISLANDS.find(([, ps]) => ps.includes(prov))?.[0]) || '-'
-type Contact = { phone: string | null; wa: string | null; email: string | null }
+type Contact = { phone: string | null; wa: string | null; email: string | null; addr?: string | null }
 const CONTACTS = new Map<number, Contact>()
 const CACHE_PREFIX = 'casting.data:'
 const LAST_SOURCE = 'casting.source'
@@ -796,7 +796,7 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
             <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
             <div className="muted small">#{face.id}{row ? ` · baris ${row} di form` : ''} · {face.gender ? GENDER[face.gender] : '–'} · {sourceName(face.source)}</div>
             <dl className={`details${details ? '' : ' loading'}`}>
-              {(details ?? DETAIL_SKELETON).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{/^https?:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</dd></div>)}
+              {(details ? [...details, ...(contact && contact !== 'pass' && contact.addr ? [['Domisili', contact.addr]] : [])] : DETAIL_SKELETON).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{/^https?:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</dd></div>)}
             </dl>
           </div>
         </div>
