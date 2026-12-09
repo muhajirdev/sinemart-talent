@@ -375,7 +375,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                   <Strip title="Paling bawah" tone="bad" faces={scored.slice(-n).reverse()} img={img} onOpen={setOpen} />
                 </section>
               )}
-              {!build && <input className="search" type="search" placeholder="Cari nama atau nomor pelamar…" defaultValue={search.q ?? ''}
+              {!build && <input className="search" type="search" placeholder="Cari nama, panggilan, IG/TikTok atau nomor…" defaultValue={search.q ?? ''}
                 onChange={(e) => set({ q: e.target.value.trim() || undefined })} />}
               {!build && <TabBar label="Daftar" value={search.tab} onChange={(t) => set({ tab: t })}
                 tabs={[['lolos', `Lolos · ${kept.length}`], ['tersaring', `Tersaring · ${dropped.length}`], ['semua', `Belum diputuskan · ${active.length}`], ...DTABS.map(([k, d]) => [k, `${decisionLabel(d)} · ${byDecision.get(d)?.length ?? 0}`] as const), ...(unread.length ? [['tidak-terbaca', `Foto tidak terbaca · ${unread.length}`] as const] : [])] as readonly (readonly [Search['tab'], string])[]} />}
@@ -386,7 +386,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               {!build && (
                 <div className="sortrow">
                   <button className="chip" onClick={() => set({ urut: search.urut === 'atas' ? 'bawah' : 'atas' })}>Urut: {search.urut === 'atas' ? 'skor tertinggi dulu' : 'skor terendah dulu'} ⇅</button>
-                  <span className="muted small">{tabD ? 'Ketuk ↺ untuk mengembalikan ke daftar.' : 'Ketuk ✕ untuk membuang. Buka foto untuk Shortlist / Panggil casting / Ragu. Centang beberapa untuk sekaligus.'}</span>
+                  <span className="muted small">{tabD ? '↺ mengembalikan ke daftar' : '✕ buang · buka foto untuk Foto → Video → Instagram · centang untuk banyak sekaligus'}</span>
                 </div>
               )}
               {!build && picked.size > 0 && (
@@ -402,7 +402,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                   <button className="ghost" onClick={() => setPicked(new Set())}>Batal pilih</button>
                 </div>
               )}
-              <div className={`grid${loading ? ' dim' : ''}`}>
+              <div className={`grid${loading ? ' dim' : ''}${picked.size ? ' picking' : ''}`}>
                 {shown.map((f) => (
                   <Tile key={f.id} f={f} tags={tags.get(f.id)} img={img} out={f.skor == null || f.skor < cut} onOpen={build ? mark : setOpen} showOut={search.tab === 'semua' && !build} mark={build ? marks.get(f.id) : undefined}
                     binned={!!tabD} picked={picked.has(f.id)}
@@ -541,16 +541,23 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
   const [step, setStep] = useState(0)
   useEffect(() => { setN(-1); setStep(0) }, [face])
   // Form answers (age, height, city, experience...) for the detail card.
-  const [details, setDetails] = useState<[string, string][]>([])
+  // 2026-12-09 (Muajir: "the height change because new data loaded"): answers are cached and the
+  // neighbours are fetched ahead, and the card keeps its size while one loads.
+  const [details, setDetails] = useState<[string, string][] | null>(DETAILS.get(face.id) ?? null)
+  const i = list.indexOf(face)
   useEffect(() => {
     let live = true
-    setDetails([])
-    fetch(`/api/casting/detail?source=${encodeURIComponent(face.source)}&id=${face.id}`, { headers: { 'x-rater-token': token } })
-      .then((r) => (r.ok ? (r.json() as Promise<{ details?: [string, string][] }>) : { details: [] }))
-      .then((d: { details?: [string, string][] }) => { if (live) setDetails(d.details ?? []) }, () => {})
+    const load = (f: Face) => {
+      if (DETAILS.has(f.id)) return Promise.resolve(DETAILS.get(f.id)!)
+      return fetch(`/api/casting/detail?source=${encodeURIComponent(f.source)}&id=${f.id}`, { headers: { 'x-rater-token': token } })
+        .then((r) => (r.ok ? (r.json() as Promise<{ details?: [string, string][] }>) : { details: [] }))
+        .then((d: { details?: [string, string][] }) => { DETAILS.set(f.id, d.details ?? []); return d.details ?? [] }, () => [] as [string, string][])
+    }
+    setDetails(DETAILS.get(face.id) ?? null)
+    load(face).then((d) => { if (live) setDetails(d) })
+    for (const nb of [list[i + 1], list[i + 2], list[i - 1]]) if (nb) load(nb)
     return () => { live = false }
-  }, [face, token])
-  const i = list.indexOf(face)
+  }, [face, token]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = useCallback((d: number) => { const j = i + d; if (j >= 0 && j < list.length) onMove(list[j]) }, [i, list, onMove])
   // Decide (tapping the current decision again clears it) and go straight to the next person.
   const dec = decisionOf(tags)
@@ -616,7 +623,7 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
             ))}
         </div>
         <div className="info">
-          <div className={`score ${out ? 'bad' : 'good'}`}>{face.skor == null ? '–' : Math.round(face.skor)}</div>
+          <div className={`score ${out ? "bad" : "good"}`}><small>Skor</small>{face.skor == null ? "–" : Math.round(face.skor)}</div>
           <div>
             <div className="vname">{displayName(face) ?? 'Tanpa nama'}</div>
             {(face.ig || face.tt || face.video) && (
@@ -628,11 +635,9 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
             )}
             <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
             <div className="muted small">#{face.id}{row ? ` · baris ${row} di form` : ''} · {face.gender ? GENDER[face.gender] : '–'} · {sourceName(face.source)}</div>
-            {details.length > 0 && (
-              <dl className="details">
-                {details.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{/^https?:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</dd></div>)}
-              </dl>
-            )}
+            <dl className={`details${details ? '' : ' loading'}`}>
+              {(details ?? DETAIL_SKELETON).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{/^https?:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</dd></div>)}
+            </dl>
           </div>
         </div>
         <div className="tagbox">
@@ -738,3 +743,6 @@ function fuzzy(q: string, text: string) {
   const words = norm(text).split(' '), joined = words.join('')
   return norm(q).split(' ').filter(Boolean).every((w) => joined.includes(w) || words.some((t) => t.includes(w) || (w.length >= 3 && !/\d/.test(w) && near(w, t, w.length >= 8 ? 2 : 1))))
 }
+
+const DETAILS = new Map<number, [string, string][]>()
+const DETAIL_SKELETON: [string, string][] = ['Daftar', 'Umur', 'Tinggi / berat', 'Provinsi', 'Kota'].map((k) => [k, ' '])
