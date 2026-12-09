@@ -719,6 +719,16 @@ export default {
     const only = url.searchParams.get("rater"); // results/map for one rater's taste
 
     if (url.pathname === "/api/casting") return json(await casting(env, url.searchParams.get("source") || null, url.searchParams.get("taste") || null));
+    // 2026-12-09 (Muajir: "all detail mereka di detail card munculin juga"): one
+    // person's form answers ([[label, answer], ...], no phones or emails) from
+    // R2 casting/details/<source>.json, written by the daily form run.
+    if (url.pathname === "/api/casting/detail") {
+      const source = url.searchParams.get("source") || "", id = url.searchParams.get("id") || "";
+      if (!source || source !== slug(source)) return json({ details: [] });
+      const raw = await env.IMAGES.get(`casting/details/${source}.json`);
+      const all = raw ? ((await raw.json()) as Record<string, [string, string][]>) : {};
+      return json({ details: all[id] ?? [] });
+    }
     if (url.pathname === "/api/casting/tag" && req.method === "POST") return setCastingTag(req, env, who);
     if (url.pathname === "/api/casting/taste" && req.method === "POST") return saveTaste(req, env, who);
     if (url.pathname === "/api/casting/taste/delete" && req.method === "POST") {
