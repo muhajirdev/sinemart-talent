@@ -401,7 +401,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
         </main>
       </div>
 
-      {open && <Viewer list={shown.includes(open) ? shown : scored} face={open} cut={cut} img={img} tags={tags.get(open.id) ?? []} allTags={tagCounts.map(([t]) => t).filter((t) => !DECISIONS.includes(t))} onTag={(t) => toggleTag(open, t)} onClose={() => setOpen(null)} onMove={setOpen}
+      {open && <Viewer token={token} list={shown.includes(open) ? shown : scored} face={open} cut={cut} img={img} tags={tags.get(open.id) ?? []} allTags={tagCounts.map(([t]) => t).filter((t) => !DECISIONS.includes(t))} onTag={(t) => toggleTag(open, t)} onClose={() => setOpen(null)} onMove={setOpen}
         onDecide={(f, d) => decide([f.id], d)} />}
       {undo && (
         <div className="toast">
@@ -478,7 +478,7 @@ function Strip({ title, tone, faces, img, onOpen }: { title: string; tone: 'good
 
 function Tile({ f, tags, img, out, showOut, onOpen, mark, binned, picked, onReject, onPick }: { f: Face; tags?: string[]; img: ImgFn; out: boolean; showOut: boolean; onOpen: (f: Face) => void; mark?: 'suka' | 'tidak'; binned?: boolean; picked?: boolean; onReject?: () => void; onPick?: () => void }) {
   return (
-    <div className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}${picked ? ' picked' : ''}${onPick ? ' can-pick' : ''}`}>
+    <div className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}${picked ? ' picked' : ''}${onPick ? ' can-pick' : ''}${f.ig && f.tt ? ' soc2' : f.ig || f.tt ? ' soc1' : ''}`}>
     <button className="open" onClick={() => onOpen(f)}>
       <img src={img(f.id)} alt="" loading="lazy" />
       {mark && <span className="badge">{mark === 'suka' ? 'Suka' : 'Tidak'}</span>}
@@ -487,18 +487,48 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark, binned, picked, onReje
         <b className={out ? 'bad' : 'good'}>{f.skor == null ? '–' : Math.round(f.skor)}</b>
         <span>#{f.id}</span>
       </div>
-      {displayName(f) && <div className="name" title={displayName(f)!}>{displayName(f)}</div>}
+      {(displayName(f) || f.ig || f.tt) && <div className="name" title={displayName(f) ?? undefined}>{displayName(f) ?? '\u00a0'}</div>}
     </button>
+    {(f.ig || f.tt) && <Socials f={f} />}
     {onPick && <button className="pick" aria-pressed={!!picked} aria-label="Pilih" onClick={onPick}>{picked ? '✓' : ''}</button>}
     {onReject && <button className={`rej${binned ? ' back' : ''}`} aria-label={binned ? 'Kembalikan' : 'Buang'} title={binned ? 'Kembalikan' : 'Buang (Tidak cocok)'} onClick={onReject}>{binned ? '↺' : '✕'}</button>}
     </div>
   )
 }
 
-function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove, onDecide }: { list: Face[]; face: Face; cut: number; img: ImgFn; tags: string[]; allTags: string[]; onTag: (t: string) => void; onClose: () => void; onMove: (f: Face) => void; onDecide: (f: Face, d: string | null) => void }) {
+// 2026-12-08 (Muajir: "in the list show aja icon tiktok dan instagram, clickable").
+// Outside the open button: links can't sit inside a button.
+function Socials({ f }: { f: Face }) {
+  return (
+    <span className="soc">
+      {f.ig && (
+        <a href={igUrl(f.ig)} target="_blank" rel="noopener noreferrer" title={`Instagram ${handleLabel(f.ig)}`} aria-label="Instagram">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" /></svg>
+        </a>
+      )}
+      {f.tt && (
+        <a href={ttUrl(f.tt)} target="_blank" rel="noopener noreferrer" title={`TikTok ${handleLabel(f.tt)}`} aria-label="TikTok">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M16.6 2h-3.4v13.4a2.9 2.9 0 1 1-2.9-2.9c.3 0 .6 0 .9.1V9.1a6.4 6.4 0 1 0 5.4 6.3V8.6a8 8 0 0 0 4.4 1.3V6.5a4.5 4.5 0 0 1-4.4-4.5Z" /></svg>
+        </a>
+      )}
+    </span>
+  )
+}
+
+function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, onMove, onDecide }: { token: string; list: Face[]; face: Face; cut: number; img: ImgFn; tags: string[]; allTags: string[]; onTag: (t: string) => void; onClose: () => void; onMove: (f: Face) => void; onDecide: (f: Face, d: string | null) => void }) {
   const [typed, setTyped] = useState('')
   const [n, setN] = useState(-1) // -1 = face crop, 0.. = whole photos
   useEffect(() => setN(-1), [face])
+  // Form answers (age, height, city, experience...) for the detail card.
+  const [details, setDetails] = useState<[string, string][]>([])
+  useEffect(() => {
+    let live = true
+    setDetails([])
+    fetch(`/api/casting/detail?source=${encodeURIComponent(face.source)}&id=${face.id}`, { headers: { 'x-rater-token': token } })
+      .then((r) => (r.ok ? (r.json() as Promise<{ details?: [string, string][] }>) : { details: [] }))
+      .then((d: { details?: [string, string][] }) => { if (live) setDetails(d.details ?? []) }, () => {})
+    return () => { live = false }
+  }, [face, token])
   const i = list.indexOf(face)
   const go = useCallback((d: number) => { const j = i + d; if (j >= 0 && j < list.length) onMove(list[j]) }, [i, list, onMove])
   // Decide (tapping the current decision again clears it) and go straight to the next person.
@@ -537,6 +567,11 @@ function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove, o
             )}
             <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
             <div className="muted small">#{face.id}{row ? ` · baris ${row} di form` : ''} · {face.gender ? GENDER[face.gender] : '–'} · {sourceName(face.source)}</div>
+            {details.length > 0 && (
+              <dl className="details">
+                {details.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{/^https?:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</dd></div>)}
+              </dl>
+            )}
           </div>
         </div>
         <div className="decide">

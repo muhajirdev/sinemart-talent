@@ -239,6 +239,35 @@ def write_names(header: list[str], rows: list[list[str]]) -> bool:
     return r2_put(f"casting/names/{TAG}.json", data=json.dumps(names, ensure_ascii=False).encode(), ctype="application/json")
 
 
+# Form answers for the casting viewer's detail card (2026-12-09, Muajir: "all
+# detail mereka di detail card munculin juga"). Header prefix -> label. Never
+# phones, emails or the consent box; "Domisili" only when it reads like a place
+# (short, no digits), so street addresses stay in the sheet.
+DETAILS = [
+    ("timestamp", "Daftar"), ("umur", "Umur"), ("tinggi badan", "Tinggi / berat"),
+    ("provinsi asal", "Provinsi"), ("kota asal", "Kota"), ("domisili", "Domisili"),
+    ("deskripsikan pengalaman", "Pengalaman"), ("tautan profil media sosial lainnya", "Media sosial lain"),
+]
+
+
+def write_details(header: list[str], rows: list[list[str]]) -> bool:
+    """R2 casting/details/<TAG>.json: id -> [[label, answer], ...], empty answers left out."""
+    low = [h.lower().strip() for h in header]
+    cols = [(i, label) for pre, label in DETAILS for i, h in enumerate(low[:1] if pre == "timestamp" else low) if h.startswith(pre)][:len(DETAILS)]
+    out = {}
+    for n, r in enumerate(rows):
+        d = []
+        for i, label in cols:
+            v = " ".join((r[i] if i < len(r) else "").split())
+            if not v or v in {"-", "."}:
+                continue
+            if label == "Domisili" and (len(v) > 40 or re.search(r"\d", v)):
+                continue
+            d.append([label, v[:1500] if label == "Pengalaman" else v[:200]])
+        out[str(ID_BASE + n)] = d
+    return r2_put(f"casting/details/{TAG}.json", data=json.dumps(out, ensure_ascii=False).encode(), ctype="application/json")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("sheet_id")
@@ -273,6 +302,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"{len(rows)} sign-ups, {len(have)} in the app, {len(tried)} unreadable before, {len(new)} new")
     if not a.dry_run:
         print("names updated" if write_names(header, rows) else "names upload FAILED")
+        print("details updated" if write_details(header, rows) else "details upload FAILED")
     if not new:
         return
 

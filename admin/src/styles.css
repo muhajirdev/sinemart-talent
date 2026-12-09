@@ -179,3 +179,15 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 10px
 .viewrow select { flex: 1; min-width: 0; }
 .viewrow input { flex: 1; min-width: 120px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 15px; }
 .views .viewrow:last-of-type { margin-bottom: 8px; }
+/* Instagram / TikTok icons on list tiles (links sit outside the open button) */
+.tile.soc1 .name { padding-right: 32px; }
+.tile.soc2 .name { padding-right: 56px; }
+.tile .soc { position: absolute; right: 7px; bottom: 6px; display: flex; gap: 4px; }
+.tile .soc a { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: var(--muted); }
+.tile .soc a:hover { color: inherit; background: var(--line); }
+/* 2026-12-09: form answers in the viewer */
+.details { display: grid; gap: 4px; margin: 8px 0 0; font-size: 14px; }
+.details > div { display: grid; grid-template-columns: 110px 1fr; gap: 8px; }
+.details dt { color: var(--muted); }
+.details dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.details a { color: inherit; text-decoration: underline; }
