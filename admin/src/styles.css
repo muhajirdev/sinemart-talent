@@ -268,3 +268,17 @@ kbd, .actions kbd, .decide kbd, .dropbtn kbd { font: 500 11px/16px var(--mono); 
 .empty { display: grid; gap: 8px; justify-items: start; grid-column: 1 / -1; }
 .empty p { margin: 0; }
 .range { padding: 0 8px; }
+/* taste builder bar above the photos */
+.builder { position: sticky; top: 64px; z-index: 5; margin: 0 0 16px; padding: 12px; background: var(--panel); border: 1px solid var(--line2); border-radius: var(--r-lg); box-shadow: 0 8px 24px rgb(0 0 0 / .06); }
+.builder .build-hint { margin: 0 0 8px; padding: 0; border: 0; background: none; color: var(--fg2); font-size: 13px; }
+.build-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.build-bar .cnt { font: 400 13px/20px var(--mono); color: var(--fg2); white-space: nowrap; }
+.build-bar .cnt b { font-weight: 500; color: var(--fg); }
+.build-bar .cnt b.good { color: var(--good); } .build-bar .cnt b.bad { color: var(--bad); }
+.builder .build-bar input { flex: 1; min-width: 180px; width: auto; height: 36px; margin: 0; }
+.markbtns { position: absolute; left: 8px; right: 8px; top: calc(100% - 64px); display: flex; gap: 4px; opacity: 0; transition: opacity .15s var(--ease); }
+.tile:hover .markbtns, .tile:focus-within .markbtns, .tile.mark-suka .markbtns, .tile.mark-tidak .markbtns { opacity: 1; }
+@media (hover: none) { .markbtns { opacity: 1; } }
+.markbtns button { flex: 1; height: 28px; border-radius: var(--r-sm); background: rgb(255 255 255 / .94); color: var(--fg); font-size: 13px; font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .15); transition: background-color .15s var(--ease), color .15s var(--ease); }
+.markbtns .suka:hover, .markbtns .suka[aria-pressed="true"] { background: var(--good); color: #fff; }
+.markbtns .tidak:hover, .markbtns .tidak[aria-pressed="true"] { background: var(--bad); color: #fff; }
