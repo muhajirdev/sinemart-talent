@@ -15,7 +15,7 @@ import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, PRESET_TAG
 // tetap ada di list", "harus bisa di report": one decision per person; deciding takes them
 // off the list into that decision's tab; a report download groups everyone by decision.
 type DTab = 'shortlist' | 'panggil' | 'ragu' | 'dibuang'
-type Search = { source?: string; taste?: string; tag?: string; q?: string; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
+type Search = { source?: string; taste?: string; tag?: string; q?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
 
 const REJECT = 'Tidak cocok'
 const DECISIONS: string[] = ['Shortlist', 'Panggil casting', 'Ragu', REJECT]
@@ -30,6 +30,9 @@ export const Route = createFileRoute('/')({
     taste: s.taste == null || s.taste === '' ? undefined : String(s.taste),
     tag: s.tag == null || s.tag === '' ? undefined : String(s.tag),
     q: s.q == null || s.q === '' ? undefined : String(s.q),
+    // 2026-12-09 (Muajir: "tambahin age range"): age from the form's Umur answer.
+    umin: Number(s.umin) > 0 ? Number(s.umin) : undefined,
+    umax: Number(s.umax) > 0 ? Number(s.umax) : undefined,
     g: s.g === 'f' || s.g === 'all' ? s.g : 'm',
     cut: Math.max(0, Math.min(100, Number(s.cut) || 0)),
     tab: s.tab === 'tersaring' || s.tab === 'semua' || s.tab === 'tidak-terbaca' || tabDecision(String(s.tab)) ? (s.tab as Search['tab']) : 'lolos',
@@ -99,6 +102,12 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [undo, setUndo] = useState<{ prev: [number, string | null][]; d: string | null } | null>(null)
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 7000); return () => clearTimeout(t) }, [undo])
   useEffect(() => setPicked(new Set()), [search.tab, search.source, search.g, search.tag, search.q])
+  const [views, setViews] = useState<{ name: string; q: string; by: string }[]>([])
+  async function saveView(name: string, remove: boolean) {
+    const d = (await post('/api/casting/view', { name, q: JSON.stringify({ ...search, cut }), remove })) as { views?: typeof views; error?: string }
+    if (d.views) setViews(d.views)
+    return d.error ?? ''
+  }
   const [cut, setCut] = useState(search.cut) // follows the slider at once; the URL catches up
   useEffect(() => setCut(search.cut), [search.cut])
   useEffect(() => { const t = setTimeout(() => cut !== search.cut && set({ cut }), 250); return () => clearTimeout(t) }, [cut, search.cut, set])
@@ -117,6 +126,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
         // No source picked yet: open on the newest batch.
         if (!search.source && d.sources.length) return set({ source: d.sources[0].source })
         setData(d)
+        setViews(d.views ?? [])
         setTags(new Map(Object.entries(d.tags ?? {}).map(([k, v]) => [Number(k), v])))
       })
       .catch(() => live && setError('Gagal memuat. Coba muat ulang halaman.'))
@@ -127,7 +137,9 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const img = (id: number, n?: number) => `/img/${id}${n == null ? '' : `/${n}`}?t=${encodeURIComponent(token)}`
   const faces = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g)
     && (!search.tag || (search.tag === '-' ? !tags.get(f.id)?.length : tags.get(f.id)?.includes(search.tag)))
-    && (!search.q || `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''}`.toLowerCase().includes(search.q.toLowerCase()))), [data, search.g, search.tag, search.q, tags])
+    && (!(search.umin || search.umax) || (f.age != null && f.age >= (search.umin ?? 0) && f.age <= (search.umax ?? 999)))
+    && (!search.q || `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''}`.toLowerCase().includes(search.q.toLowerCase()))), [data, search.g, search.tag, search.q, search.umin, search.umax, tags])
+  const noAge = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g) && f.age == null).length, [data, search.g])
   // Every tag in use (with counts in this gender), presets first.
   const tagCounts = useMemo(() => {
     const c = new Map<string, number>(PRESET_TAGS.map((t) => [t, 0]))
@@ -220,7 +232,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     const { default: writeXlsxFile } = await import('write-excel-file/browser')
     const bold = (v: string) => ({ value: v, fontWeight: 'bold' as const })
     const people = [EXPORT_HEAD.map(bold), ...rows().map(exportCells)]
-    const sheets = [{ data: people, sheet: 'Pelamar', stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 24, 7, 14, 28].map((width) => ({ width })) }]
+    const sheets = [{ data: people, sheet: 'Pelamar', stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 6, 24, 7, 14, 28].map((width) => ({ width })) }]
     if (unread.length) sheets.push({ data: [['No. pelamar', 'Nama', 'Baris form', 'Gender', 'Alasan'].map(bold), ...unread.map((u) => [u.id, u.name ?? null, u.row, u.gender ? GENDER[u.gender] : null, reasonName(u.reason)])], sheet: 'Foto tidak terbaca', stickyRowsCount: 1, columns: [12, 28, 10, 8, 26].map((width) => ({ width })) })
     await writeXlsxFile(sheets as never).toFile(`pelamar-${base}-batas${cut}.xlsx`)
   }
@@ -236,7 +248,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     const sheets: unknown[] = [{ data: [[bold(`Laporan casting · ${sourceName(search.source ?? '')}`)], [new Date().toLocaleString('id-ID')], [], ...summary], sheet: 'Ringkasan', columns: [26, 10, 10, 10].map((width) => ({ width })) }]
     for (const d of DECISIONS) {
       const list = all.filter((f) => decisionOf(tags.get(f.id)) === d).sort((a, b) => (b.skor ?? -1) - (a.skor ?? -1))
-      sheets.push({ data: [EXPORT_HEAD.map(bold), ...list.map((f) => exportCells({ f, status: decisionLabel(d), tags: tags.get(f.id) ?? [] }))], sheet: decisionLabel(d), stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 24, 7, 14, 28].map((width) => ({ width })) })
+      sheets.push({ data: [EXPORT_HEAD.map(bold), ...list.map((f) => exportCells({ f, status: decisionLabel(d), tags: tags.get(f.id) ?? [] }))], sheet: decisionLabel(d), stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 6, 24, 7, 14, 28].map((width) => ({ width })) })
     }
     await writeXlsxFile(sheets as never).toFile(`laporan-casting-${search.source ?? 'semua'}.xlsx`)
   }
@@ -253,6 +265,8 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
 
       <div className="layout">
         <aside className="side">
+          <Views views={views} onLoad={(q) => { try { navigate({ search: JSON.parse(q), replace: true }) } catch {} }}
+            onSave={(name) => saveView(name, false)} onRemove={(name) => saveView(name, true)} />
           <section className="panel">
             <label className="lab">Sumber pelamar</label>
             <select value={search.source ?? ''} onChange={(e) => set({ source: e.target.value || undefined, cut: 0 })}>
@@ -281,6 +295,14 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                 <button key={g} aria-pressed={search.g === g} onClick={() => set({ g })}>{g === 'all' ? 'Semua' : GENDER[g]}</button>
               ))}
             </div>
+            <label className="lab">Umur</label>
+            <div className="agerow">
+              <input type="number" min={10} max={70} placeholder="dari" value={search.umin ?? ''} onChange={(e) => set({ umin: Number(e.target.value) || undefined })} aria-label="Umur dari" />
+              <span className="muted">–</span>
+              <input type="number" min={10} max={70} placeholder="sampai" value={search.umax ?? ''} onChange={(e) => set({ umax: Number(e.target.value) || undefined })} aria-label="Umur sampai" />
+              {(search.umin || search.umax) && <button className="chip" onClick={() => set({ umin: undefined, umax: undefined })}>Semua umur</button>}
+            </div>
+            {(search.umin || search.umax) && noAge > 0 && <p className="muted small">{noAge} orang tanpa umur di form tidak ditampilkan.</p>}
             <label className="lab">Tag</label>
             <select value={search.tag ?? ''} onChange={(e) => set({ tag: e.target.value || undefined })}>
               <option value="">Semua orang</option>
@@ -567,6 +589,34 @@ function Builder({ marks, onSave, onCancel }: { marks: Map<number, 'suka' | 'tid
       <input placeholder="Nama taste, mis. Pemeran utama" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
       <button className="primary wide" disabled={!ready || busy} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan taste'}</button>
       <button className="ghost wide" onClick={onCancel}>Batal</button>
+      {error && <p className="err">{error}</p>}
+    </section>
+  )
+}
+
+// 2026-12-09 (Muajir: "custom view ... saved views"): the whole filter set under a name, shared by everyone.
+function Views({ views, onLoad, onSave, onRemove }: { views: { name: string; q: string; by: string }[]; onLoad: (q: string) => void; onSave: (name: string) => Promise<string>; onRemove: (name: string) => void }) {
+  const [naming, setNaming] = useState(false)
+  const [name, setName] = useState('')
+  const [pick, setPick] = useState('')
+  const [error, setError] = useState('')
+  return (
+    <section className="panel views">
+      <label className="lab">Tampilan tersimpan</label>
+      <div className="viewrow">
+        <select value={pick} onChange={(e) => { setPick(e.target.value); const v = views.find((x) => x.name === e.target.value); if (v) onLoad(v.q) }}>
+          <option value="">{views.length ? 'Pilih tampilan…' : 'Belum ada tampilan'}</option>
+          {views.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
+        </select>
+        {pick && <button className="chip" onClick={() => { onRemove(pick); setPick('') }} title="Hapus tampilan ini">Hapus</button>}
+      </div>
+      {naming ? (
+        <form className="viewrow" onSubmit={async (e) => { e.preventDefault(); const n = name.trim(); if (!n) return; const err = await onSave(n); setError(err); if (!err) { setNaming(false); setName(''); setPick(n) } }}>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama, mis. Cowok 17–22" maxLength={40} />
+          <button className="chip">Simpan</button>
+          <button type="button" className="chip" onClick={() => setNaming(false)}>Batal</button>
+        </form>
+      ) : <button className="chip" onClick={() => setNaming(true)}>+ Simpan tampilan sekarang</button>}
       {error && <p className="err">{error}</p>}
     </section>
   )

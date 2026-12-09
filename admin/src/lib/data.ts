@@ -1,13 +1,13 @@
 // What /api/casting (worker/src/index.ts) sends: everyone in one source with
 // the team's score on the Lab's 0-100 scale (chance to beat an average applicant).
-export type Face = { id: number; gender: 'f' | 'm' | null; source: string; n_photos: number; skor: number | null; name?: string | null; nick?: string | null; ig?: string | null; tt?: string | null; video?: string | null }
+export type Face = { id: number; gender: 'f' | 'm' | null; source: string; n_photos: number; skor: number | null; name?: string | null; nick?: string | null; ig?: string | null; tt?: string | null; video?: string | null; age?: number | null }
 // People whose photo gave no usable face: listed so the admin can check them in the form by hand.
 export type Unreadable = { id: number; row: number | null; gender: 'f' | 'm' | null; reason: string; name?: string | null; nick?: string | null }
 // Full name, with the nickname when it adds something.
 export const displayName = (x: { name?: string | null; nick?: string | null }) =>
   x.name && x.name !== '-' ? x.name + (x.nick && x.nick.toLowerCase() !== x.name.toLowerCase() ? ` (${x.nick})` : '') : x.nick || null
 // tastes: raters with enough comparisons to have their own taste; taste: the one scoring this list (null = the team).
-export type Casting = { sources: { source: string; n: number }[]; faces: Face[]; unreadable?: Unreadable[]; tastes?: Taste[]; taste?: string | null; tags?: Record<number, string[]> }
+export type Casting = { sources: { source: string; n: number }[]; faces: Face[]; unreadable?: Unreadable[]; tastes?: Taste[]; taste?: string | null; tags?: Record<number, string[]>; views?: { name: string; q: string; by: string }[] }
 // key = rater name, or 'foto:<slug>' for a taste built from example photos.
 export type Taste = { key: string; name: string; n: number; kind: 'rater' | 'foto'; by?: string }
 
@@ -60,9 +60,9 @@ export const PRESET_TAGS = ['Shortlist', 'Panggil casting', 'Ragu', 'Tidak cocok
 // 2026-11-25 (Muajir: "an option to export ... as excel or csv"): everyone in the
 // view, best first, with Lolos / Tersaring at the current cutoff and their tags.
 export type ExportRow = { f: Face; status: string; tags: string[] }
-export const EXPORT_HEAD = ['No. pelamar', 'Nama', 'Panggilan', 'Instagram', 'TikTok', 'Baris form', 'Gender', 'Sumber', 'Skor', 'Status', 'Tag']
+export const EXPORT_HEAD = ['No. pelamar', 'Nama', 'Panggilan', 'Instagram', 'TikTok', 'Baris form', 'Gender', 'Umur', 'Sumber', 'Skor', 'Status', 'Tag']
 export function exportCells(r: ExportRow): (string | number | null)[] {
-  return [r.f.id, r.f.name ?? null, r.f.nick ?? null, r.f.ig ? igUrl(r.f.ig) : null, r.f.tt ? ttUrl(r.f.tt) : null, formRow(r.f), r.f.gender ? GENDER[r.f.gender] : null, sourceName(r.f.source), r.f.skor, r.status, r.tags.join(', ') || null]
+  return [r.f.id, r.f.name ?? null, r.f.nick ?? null, r.f.ig ? igUrl(r.f.ig) : null, r.f.tt ? ttUrl(r.f.tt) : null, formRow(r.f), r.f.gender ? GENDER[r.f.gender] : null, r.f.age ?? null, sourceName(r.f.source), r.f.skor, r.status, r.tags.join(', ') || null]
 }
 export function exportCsv(rows: ExportRow[]) {
   const q = (v: string | number | null) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v))
