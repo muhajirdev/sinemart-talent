@@ -605,21 +605,26 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
     for (const nb of [list[i + 1], list[i + 2], list[i - 1]]) if (nb) { load(nb); new Image().src = img(nb.id) }
     return () => { live = false }
   }, [face, token]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Contact (phone, WhatsApp, email): behind the casting password, see server.ts.
+  // Contact (phone, WhatsApp, email): behind the casting password, see server.ts. Cached and fetched
+  // ahead for the neighbours, and the row keeps its height while loading (Muajir: "layout shift").
   const [contact, setContact] = useState<Contact | 'pass' | null>(CONTACTS.get(face.id) ?? null)
   useEffect(() => {
     let live = true
-    if (CONTACTS.has(face.id)) { setContact(CONTACTS.get(face.id)!); return }
-    setContact(null)
-    fetch(`/api/casting/contact?source=${encodeURIComponent(face.source)}&id=${face.id}`, { headers: { 'x-rater-token': token } })
-      .then(async (r) => {
-        if (r.status === 401) { if (live) setContact('pass'); return }
-        const d = (await r.json()) as { contact?: Contact | null }
-        const c = d.contact ?? { phone: null, wa: null, email: null }
-        CONTACTS.set(face.id, c); if (live) setContact(c)
-      }).catch(() => {})
+    const loadC = (f: Face): Promise<Contact | 'pass'> => {
+      if (CONTACTS.has(f.id)) return Promise.resolve(CONTACTS.get(f.id)!)
+      return fetch(`/api/casting/contact?source=${encodeURIComponent(f.source)}&id=${f.id}`, { headers: { 'x-rater-token': token } })
+        .then(async (r) => {
+          if (r.status === 401) return 'pass' as const
+          const d = (await r.json()) as { contact?: Contact | null }
+          const c = d.contact ?? { phone: null, wa: null, email: null }
+          CONTACTS.set(f.id, c); return c
+        }, () => ({ phone: null, wa: null, email: null }))
+    }
+    setContact(CONTACTS.get(face.id) ?? null)
+    loadC(face).then((c) => { if (live) setContact(c) })
+    for (const nb of [list[i + 1], list[i + 2], list[i - 1]]) if (nb) loadC(nb)
     return () => { live = false }
-  }, [face, token])
+  }, [face, token]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = useCallback((d: number) => { const j = i + d; if (j >= 0 && j < list.length) onMove(list[j]) }, [i, list, onMove])
   // Decide (tapping the current decision again clears it) and go straight to the next person.
   const dec = decisionOf(tags)
@@ -698,15 +703,14 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
                 {face.video && <a href={face.video} target="_blank" rel="noopener noreferrer">{isVideo(face) ? 'Video perkenalan' : `File di kolom video (${KIND_LABEL[face.vkind ?? ''] ?? 'bukan video'})`}</a>}
               </div>
             )}
-            {contact === 'pass'
-              ? <p className="muted small">Keluar lalu masuk lagi untuk melihat kontak.</p>
-              : contact && (contact.phone || contact.email) && (
-                <div className="contact">
+            <div className="contact">
+              {contact === 'pass' ? <span className="muted small">Keluar lalu masuk lagi untuk melihat kontak.</span>
+                : contact && (contact.phone || contact.email) ? <>
                   {contact.wa && <a className="wa" href={`https://wa.me/${contact.wa}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
                   {contact.phone && <a href={`tel:${contact.wa ? '+' + contact.wa : contact.phone}`}>{contact.phone}</a>}
                   {contact.email && <a href={`mailto:${contact.email}`}>{contact.email}</a>}
-                </div>
-              )}
+                </> : contact ? <span className="muted small">Tidak ada kontak di form.</span> : null}
+            </div>
             <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
             <div className="muted small">#{face.id}{row ? ` · baris ${row} di form` : ''} · {face.gender ? GENDER[face.gender] : '–'} · {sourceName(face.source)}</div>
             <dl className={`details${details ? '' : ' loading'}`}>

@@ -282,6 +282,8 @@ kbd, .actions kbd, .decide kbd, .dropbtn kbd { font: 500 11px/16px var(--mono); 
 .markbtns button { flex: 1; height: 28px; border-radius: var(--r-sm); background: rgb(255 255 255 / .94); color: #171717; font-size: 13px; font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / .15); transition: background-color .15s var(--ease), color .15s var(--ease); }
 .markbtns .suka:hover, .markbtns .suka[aria-pressed="true"] { background: var(--good); color: #fff; }
 .markbtns .tidak:hover, .markbtns .tidak[aria-pressed="true"] { background: var(--bad); color: #fff; }
-.contact { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 4px 0; font-size: 13px; }
+.contact { display: flex; flex-wrap: nowrap; gap: 12px; align-items: center; min-height: 28px; margin: 4px 0; font-size: 13px; overflow: hidden; white-space: nowrap; }
+.contact a:not(.wa) { overflow: hidden; text-overflow: ellipsis; }
 .contact a { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line2); word-break: break-all; }
 .contact a.wa { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: var(--r-sm); background: #1f8f4e; color: #fff; text-decoration: none; font-weight: 500; }
+.contact a.wa { flex: none; }
