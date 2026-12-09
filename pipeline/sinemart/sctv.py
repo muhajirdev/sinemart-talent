@@ -204,6 +204,24 @@ def video(cell: str) -> str:
     return f"https://drive.google.com/file/d/{m[1]}/view" if m else ""
 
 
+def file_kind(link: str) -> str:
+    """What the upload in the "video perkenalan" field really is: video, image, pdf or doc ("" if
+    unknown). 2026-12-09 Muajir: "not all video is video, some is image, some is pdf" (only 34 of
+    538 were videos). Read from the file's public Drive page, so no login is needed."""
+    m = FILE_ID.search(link)
+    if not m:
+        return ""
+    try:
+        page = curl(["-sL", "-A", "Mozilla/5.0", f"https://drive.google.com/file/d/{m[1]}/view"])
+    except Exception:  # noqa: BLE001
+        return ""
+    types = re.findall(r'"((?:video|image|application|audio|text)/[a-zA-Z0-9.+-]+)"', page)
+    if not types:
+        return ""
+    t = max(set(types), key=types.count)
+    return "video" if t.startswith("video/") else "image" if t.startswith("image/") else "pdf" if t.endswith("/pdf") else "doc"
+
+
 def age(cell: str) -> str:
     """The form's free-text "Umur" ("20", "17 tahun", "20thn", "16-17") as a whole number, or ""."""
     m = re.search(r"\d+", cell)
@@ -221,7 +239,8 @@ def day(cell: str) -> str:
 
 def write_names(header: list[str], rows: list[list[str]]) -> bool:
     """Names for the casting page (R2 casting/names/<TAG>.json: id -> [full
-    name, nickname, instagram, tiktok, intro video link, age, sign-up day], whitespace collapsed, 80 chars max).
+    name, nickname, instagram, tiktok, intro video link, age, sign-up day,
+    what that upload really is: video/image/pdf/doc], whitespace collapsed, 80 chars max).
     Names and public social handles only: phones and emails never leave the
     sheet. 2026-11-25: Muajir asked for names; 2026-12-08 for IG/TikTok and the
     intro video (the form's own upload link, opens in Drive)."""
@@ -243,6 +262,16 @@ def write_names(header: list[str], rows: list[list[str]]) -> bool:
                            day(cell(r, 0))]  # 2026-12-09 Muajir: see applicants per day
         for n, r in enumerate(rows)
     }
+    # 8th field: what the "video" upload really is. Reuse last run's answer; look up only new links.
+    try:
+        old = json.loads(r2_get(f"casting/names/{TAG}.json"))
+    except Exception:  # noqa: BLE001
+        old = {}
+    todo = [k for k, v in names.items() if v[4] and not (old.get(k, [])[4:5] == [v[4]] and len(old.get(k, [])) > 7)]
+    with cf.ThreadPoolExecutor(8) as ex:
+        found = dict(zip(todo, ex.map(lambda k: file_kind(names[k][4]), todo)))
+    for k, v in names.items():
+        v.append(found[k] if k in found else (old[k][7] if v[4] else ""))
     return r2_put(f"casting/names/{TAG}.json", data=json.dumps(names, ensure_ascii=False).encode(), ctype="application/json")
 
 
