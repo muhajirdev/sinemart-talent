@@ -285,7 +285,7 @@ def city(cell: str) -> str:
 def write_names(header: list[str], rows: list[list[str]]) -> bool:
     """Names for the casting page (R2 casting/names/<TAG>.json: id -> [full
     name, nickname, instagram, tiktok, intro video link, age, sign-up day,
-    what that upload really is: video/image/pdf/doc, province, city], whitespace collapsed, 80 chars max).
+    what that upload really is: video/image/pdf/doc, province, city, domisili province], whitespace collapsed, 80 chars max).
     Names and public social handles only: phones and emails never leave the
     sheet. 2026-11-25: Muajir asked for names; 2026-12-08 for IG/TikTok and the
     intro video (the form's own upload link, opens in Drive)."""
@@ -321,6 +321,11 @@ def write_names(header: list[str], rows: list[list[str]]) -> bool:
     prov, kota = find("provinsi asal"), find("kota asal")
     for n, r in enumerate(rows):
         names[str(ID_BASE + n)] += [province(cell(r, prov), cell(r, kota)), city(cell(r, kota))]
+    # 11th field (2026-12-09 Muajir: count by asal OR domisili, with a switch): province read from
+    # "Domisili" (free text, often a street address; only ~29% name a place we can read).
+    dom = next((i for i, h in enumerate(low) if h.startswith("domisili")), None)
+    for n, r in enumerate(rows):
+        names[str(ID_BASE + n)].append(province(cell(r, dom)) if dom is not None else "")
     return r2_put(f"casting/names/{TAG}.json", data=json.dumps(names, ensure_ascii=False).encode(), ctype="application/json")
 
 

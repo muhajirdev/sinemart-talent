@@ -689,7 +689,7 @@ async function casting(env: Env, source: string | null, taste: string | null = n
   const names = nraw ? ((await nraw.json()) as Record<string, string[]>) : {};
   const named = <T extends { id: number }>(x: T) => {
     const n = names[x.id];
-    return { ...x, name: n?.[0] || null, nick: n?.[1] || null, ig: n?.[2] || null, tt: n?.[3] || null, video: n?.[4] || null, age: Number(n?.[5]) || null, day: n?.[6] || null, vkind: n?.[7] || null, prov: n?.[8] || null, kota: n?.[9] || null };
+    return { ...x, name: n?.[0] || null, nick: n?.[1] || null, ig: n?.[2] || null, tt: n?.[3] || null, video: n?.[4] || null, age: Number(n?.[5]) || null, day: n?.[6] || null, vkind: n?.[7] || null, prov: n?.[8] || null, kota: n?.[9] || null, dprov: n?.[10] || null };
   };
   return { sources, faces: out.map(named), unreadable: unreadable.map(named), tastes: list, taste, tags: await castingTags(env, source), views: await castingViews(env) };
 }
