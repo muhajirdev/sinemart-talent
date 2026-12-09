@@ -20,6 +20,9 @@ export default createServerEntry({
       : await handler.fetch(request, opts)
     const out = new Response(res.body, res)
     out.headers.set('x-robots-tag', 'noindex, nofollow, noimageindex')
+    // 2026-12-09 (Muajir: "make loading feel instant"): a photo never changes for an id, so the
+    // browser keeps it a week (private: only this signed-in browser) instead of refetching.
+    if (path.startsWith('/img/') && res.ok) out.headers.set('cache-control', 'private, max-age=604800, immutable')
     return out
   },
 })

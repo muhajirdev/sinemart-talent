@@ -20,6 +20,8 @@ type DTab = 'shortlist' | 'panggil' | 'ragu' | 'dibuang'
 type Search = { source?: string; taste?: string; tag?: string; q?: string; day?: string; ada?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
 
 const REJECT = 'Tidak cocok'
+const CACHE_PREFIX = 'casting.data:'
+const LAST_SOURCE = 'casting.source'
 const DECISIONS: string[] = ['Shortlist', 'Panggil casting', 'Ragu', REJECT]
 const DTABS: [DTab, string][] = [['shortlist', 'Shortlist'], ['panggil', 'Panggil casting'], ['ragu', 'Ragu'], ['dibuang', REJECT]]
 const tabDecision = (t: string) => DTABS.find(([k]) => k === t)?.[1] ?? null
@@ -59,7 +61,7 @@ function Page() {
   }, [])
   if (!ready) return <div className="center muted">Memuat…</div>
   if (!token) return <Login onToken={(t) => { try { localStorage.setItem(TOKEN_KEY, t) } catch {} setToken(t) }} />
-  return <Admin token={token} onLogout={() => { try { localStorage.removeItem(TOKEN_KEY) } catch {} setToken(null) }} />
+  return <Admin token={token} onLogout={() => { try { for (const k of Object.keys(localStorage)) if (k === TOKEN_KEY || k.startsWith(CACHE_PREFIX)) localStorage.removeItem(k) } catch {} setToken(null) }} />
 }
 
 function Login({ onToken }: { onToken: (t: string) => void }) {
@@ -121,17 +123,33 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
 
   useEffect(() => {
     let live = true
-    setLoading(true); setError('')
+    setError('')
+    // 2026-12-09 (Muajir: "make loading feel instant"): open on the last batch without asking the
+    // server first, and paint the last copy of this list at once while a fresh one loads.
+    if (!search.source) { const last = localStorage.getItem(LAST_SOURCE); if (last) { set({ source: last }); return } }
     const q = new URLSearchParams()
     if (search.source) q.set('source', search.source)
     if (search.taste) q.set('taste', search.taste)
+    const key = `${CACHE_PREFIX}${q}`
+    try {
+      const cached = localStorage.getItem(key)
+      if (!cached) setLoading(true)
+      else { const d = JSON.parse(cached) as Casting; setData(d); setViews(d.views ?? []); setTags(new Map(Object.entries(d.tags ?? {}).map(([k, v]) => [Number(k), v]))) }
+    } catch {}
     fetch('/api/casting' + (q.size ? `?${q}` : ''), { headers: { 'x-rater-token': token } })
       .then(async (r) => {
         if (r.status === 401) return onLogout()
-        const d = (await r.json()) as Casting
+        const text = await r.text()
+        const d = JSON.parse(text) as Casting
         if (!live) return
         // No source picked yet: open on the newest batch.
         if (!search.source && d.sources.length) return set({ source: d.sources[0].source })
+        if (search.source && !d.sources.some((s) => s.source === search.source)) { localStorage.removeItem(LAST_SOURCE) }
+        else if (search.source) localStorage.setItem(LAST_SOURCE, search.source)
+        try {
+          for (const k of Object.keys(localStorage)) if (k.startsWith(CACHE_PREFIX) && k !== key) localStorage.removeItem(k)
+          localStorage.setItem(key, text)
+        } catch {}
         setData(d)
         setViews(d.views ?? [])
         setTags(new Map(Object.entries(d.tags ?? {}).map(([k, v]) => [Number(k), v])))
@@ -153,11 +171,22 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const adaOn = (k: string) => (search.ada ?? '').split(',').includes(k)
   const toggleAda = (k: string) => { const cur = (search.ada ?? '').split(',').filter(Boolean); const nx = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]; set({ ada: nx.join(',') || undefined }) }
   // Sign-ups per day (this gender), newest first.
+  // 2026-12-09 (Muajir: "tanggal 8 131 orang tapi kosong"): the Video filter was on and nobody that
+  // day had one. Counts now follow the "Yang punya" and age filters, so the number matches the list.
   const days = useMemo(() => {
-    const c = new Map<string, number>()
-    for (const f of data?.faces ?? []) if (f.day && (search.g === 'all' || f.gender === search.g)) c.set(f.day, (c.get(f.day) ?? 0) + 1)
-    return [...c].sort((a, b) => b[0].localeCompare(a[0]))
-  }, [data, search.g])
+    const c = new Map<string, number>(), all = new Set<string>()
+    for (const f of data?.faces ?? []) {
+      if (!f.day || !(search.g === 'all' || f.gender === search.g)) continue
+      all.add(f.day)
+      if (search.ada && !search.ada.split(',').every((k) => HAS[k]?.(f) ?? true)) continue
+      if ((search.umin || search.umax) && !(f.age != null && f.age >= (search.umin ?? 0) && f.age <= (search.umax ?? 999))) continue
+      c.set(f.day, (c.get(f.day) ?? 0) + 1)
+    }
+    return [...all].map((d) => [d, c.get(d) ?? 0] as [string, number]).sort((a, b) => b[0].localeCompare(a[0]))
+  }, [data, search.g, search.ada, search.umin, search.umax])
+  // What is narrowing the list right now (besides gender and day), for the empty-list hint.
+  const narrowing = [search.ada && `Yang punya: ${search.ada.split(',').map((k) => HAS_LABEL.find(([x]) => x === k)?.[1] ?? k).join(', ')}`,
+    (search.umin || search.umax) && 'Umur', search.q && `Cari "${search.q}"`, search.tag && 'Tag'].filter(Boolean) as string[]
   // Every tag in use (with counts in this gender), presets first.
   const tagCounts = useMemo(() => {
     const c = new Map<string, number>(PRESET_TAGS.map((t) => [t, 0]))
@@ -352,7 +381,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
             {active.length > scored.length && <p className="muted small">{active.length - scored.length} belum ada skor.</p>}
             {nDecided > 0 && !(search.tag && DECISIONS.includes(search.tag)) && <p className="muted small">{nDecided} sudah diputuskan (tidak dihitung di sini).</p>}
             <button className="primary wide report" disabled={!data?.faces.length} onClick={downloadReport}>Unduh laporan keputusan</button>
-            <button className="primary wide" disabled={!faces.length} onClick={downloadExcel}>Unduh Excel ({faces.length} orang + status)</button>
+            <button className="primary wide secondary" disabled={!faces.length} onClick={downloadExcel}>Unduh Excel ({faces.length} orang + status)</button>
             <div className="presets dl">
               <span className="muted">Atau</span>
               <button className="chip" disabled={!faces.length} onClick={downloadCsv}>CSV semua</button>
@@ -409,7 +438,15 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                     onReject={build ? undefined : () => decide([f.id], tabD ? null : REJECT)}
                     onPick={build ? undefined : () => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })} />
                 ))}
-                {!shown.length && <p className="muted">Tidak ada pelamar di sini.</p>}
+                {!shown.length && (
+                  <div className="empty">
+                    <p>Tidak ada pelamar di sini.</p>
+                    {narrowing.length > 0 && !loading && <>
+                      <p className="muted small">Disaring oleh {narrowing.join(' · ')}.</p>
+                      <button className="chip" onClick={() => set({ ada: undefined, umin: undefined, umax: undefined, q: undefined, tag: undefined })}>Hapus filter ini</button>
+                    </>}
+                  </div>
+                )}
               </div>
               </>
               )}
@@ -555,7 +592,7 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
     }
     setDetails(DETAILS.get(face.id) ?? null)
     load(face).then((d) => { if (live) setDetails(d) })
-    for (const nb of [list[i + 1], list[i + 2], list[i - 1]]) if (nb) load(nb)
+    for (const nb of [list[i + 1], list[i + 2], list[i - 1]]) if (nb) { load(nb); new Image().src = img(nb.id) }
     return () => { live = false }
   }, [face, token]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = useCallback((d: number) => { const j = i + d; if (j >= 0 && j < list.length) onMove(list[j]) }, [i, list, onMove])
@@ -602,7 +639,10 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
           )}
         </>}
         {step === 1 && (embed
-          ? <iframe key={embed} className="video" src={embed} allow="autoplay; fullscreen" title="Video perkenalan" />
+          ? <div className="vwrap">
+              {face.vkind && face.vkind !== 'video' && <p className="vnote">Bukan video: yang diunggah di kolom video adalah {KIND_LABEL[face.vkind] ?? face.vkind}.</p>}
+              <iframe key={embed} className="video" src={embed} allow="autoplay; fullscreen" title="Video perkenalan" />
+            </div>
           : <div className="empty-step">Tidak ada video perkenalan di form.</div>)}
         {step === 2 && (
           <div className="ig-step">
@@ -630,7 +670,7 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
               <div className="socials">
                 {face.ig && <a href={igUrl(face.ig)} target="_blank" rel="noopener noreferrer">Instagram {handleLabel(face.ig)}</a>}
                 {face.tt && <a href={ttUrl(face.tt)} target="_blank" rel="noopener noreferrer">TikTok {handleLabel(face.tt)}</a>}
-                {face.video && <a href={face.video} target="_blank" rel="noopener noreferrer">Video perkenalan</a>}
+                {face.video && <a href={face.video} target="_blank" rel="noopener noreferrer">{isVideo(face) ? 'Video perkenalan' : `File di kolom video (${KIND_LABEL[face.vkind ?? ''] ?? 'bukan video'})`}</a>}
               </div>
             )}
             <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
@@ -721,7 +761,10 @@ const AGE_MIN = 13, AGE_MAX = 40
 const AGE_PRESETS: [string, number | undefined, number | undefined][] = [['Semua', undefined, undefined], ['≤ 17', undefined, 17], ['18–20', 18, 20], ['21–25', 21, 25], ['26–30', 26, 30], ['31+', 31, undefined]]
 const ageLabel = (lo?: number, hi?: number) => (!lo && !hi ? 'Semua umur' : !lo ? `≤ ${hi}` : !hi ? `${lo}+` : lo === hi ? `${lo}` : `${lo}–${hi}`)
 
-const HAS: Record<string, (f: Face) => boolean> = { video: (f) => !!f.video, foto: (f) => f.n_photos > 1, sosmed: (f) => !!(f.ig || f.tt) }
+// 2026-12-09 (Muajir: "not all video is video, some is image, some is pdf"): only real videos count.
+const isVideo = (f: Face) => !!f.video && (f.vkind ? f.vkind === 'video' : true)
+const KIND_LABEL: Record<string, string> = { image: 'foto', pdf: 'PDF (sering CV)', doc: 'dokumen' }
+const HAS: Record<string, (f: Face) => boolean> = { video: isVideo, foto: (f) => f.n_photos > 1, sosmed: (f) => !!(f.ig || f.tt) }
 const HAS_LABEL: [string, string][] = [['video', 'Video'], ['foto', 'Foto lain'], ['sosmed', 'IG / TikTok']]
 
 // 2026-12-09 (Muajir: "search already fuzzy?"): typo-tolerant search over number, name, nickname
