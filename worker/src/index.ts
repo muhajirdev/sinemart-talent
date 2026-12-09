@@ -613,7 +613,20 @@ async function saveTaste(req: Request, env: Env, who: Rater) {
   const ids = (v: unknown[] | undefined) => [...new Set((v ?? []).map(Number).filter(Number.isInteger))].slice(0, 200);
   const suka = ids(body.suka), tidak = ids(body.tidak).filter((id) => !suka.includes(id));
   if (!key) return json({ error: "Beri nama taste dulu." }, 400);
-  if (suka.length < PHOTO_MIN || tidak.length < PHOTO_MIN) return json({ error: `Pilih minimal ${PHOTO_MIN} Suka dan ${PHOTO_MIN} Tidak.` }, 400);
+  if (suka.length < PHOTO_MIN) return json({ error: `Pilih minimal ${PHOTO_MIN} Suka.` }, 400);
+  // 2026-12-09 (Muajir: "cukup yang suka aja"): Tidak is optional. Top up the other side with a random
+  // sample of other applicants of the same gender as most Suka picks (with a face vector, not noise).
+  const want = Math.max(PHOTO_MIN, suka.length * 2);
+  if (tidak.length < want) {
+    const g = await env.DB.prepare(
+      `SELECT gender, COUNT(*) n FROM applicants WHERE id IN (${suka.map(() => "?").join(",")}) GROUP BY gender ORDER BY n DESC LIMIT 1`,
+    ).bind(...suka).first<{ gender: string | null }>();
+    const { results } = await env.DB.prepare(
+      `SELECT a.id FROM applicants a WHERE a.noise IS NULL AND (?1 IS NULL OR a.gender = ?1)
+       AND EXISTS (SELECT 1 FROM full_z z WHERE z.applicant_id = a.id) ORDER BY RANDOM() LIMIT ?2`,
+    ).bind(g?.gender ?? null, want * 2).all<{ id: number }>();
+    for (const r of results) if (tidak.length < want && !suka.includes(r.id) && !tidak.includes(r.id)) tidak.push(r.id);
+  }
   const t: PhotoTaste = { name, suka, tidak, by: who.name, at: new Date().toISOString() };
   await env.IMAGES.put(PHOTO_PREFIX + key + ".json", JSON.stringify(t), { httpMetadata: { contentType: "application/json" } });
   return json({ key: "foto:" + key });
@@ -747,6 +760,18 @@ export default {
       const raw = await env.IMAGES.get(`casting/details/${source}.json`);
       const all = raw ? ((await raw.json()) as Record<string, [string, string][]>) : {};
       return json({ details: all[id] ?? [] });
+    }
+    // 2026-12-09 (Muajir: contacts in the detail card): phones and emails only for the password-protected
+    // casting page, which adds the CONTACTS_KEY header after checking its own sign-in cookie.
+    if (url.pathname === "/api/casting/contact") {
+      const key = (env as unknown as { CONTACTS_KEY?: string }).CONTACTS_KEY;
+      if (!key || req.headers.get("x-contacts-key") !== key) return json({ error: "forbidden" }, 403);
+      const source = url.searchParams.get("source") || "", id = url.searchParams.get("id") || "";
+      if (!source || source !== slug(source)) return json({ contact: null });
+      const raw = await env.IMAGES.get(`casting/contacts/${source}.json`);
+      const all = raw ? ((await raw.json()) as Record<string, [string, string, string]>) : {};
+      const c = all[id];
+      return json({ contact: c ? { phone: c[0] || null, wa: c[1] || null, email: c[2] || null } : null });
     }
     if (url.pathname === "/api/casting/tag" && req.method === "POST") return setCastingTag(req, env, who);
     if (url.pathname === "/api/casting/taste" && req.method === "POST") return saveTaste(req, env, who);
