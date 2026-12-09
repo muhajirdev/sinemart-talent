@@ -195,6 +195,19 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     for (const f of data?.faces ?? []) if (search.g === 'all' || f.gender === search.g) c.set(f.prov || '-', (c.get(f.prov || '-') ?? 0) + 1)
     return [...c].sort((a, b) => (a[0] === '-' ? 1 : b[0] === '-' ? -1 : b[1] - a[1]))
   }, [data, search.g])
+  // 2026-12-09 (Muajir: "yang dipanggil, shortlist etc berapa di regional tertentu"): decisions per province
+  // for this source and gender (other filters ignored, so quotas read the same whatever the list shows).
+  const [recap, setRecap] = useState(false)
+  const recapRows = useMemo(() => {
+    const m = new Map<string, number[]>()
+    for (const f of data?.faces ?? []) {
+      if (!(search.g === 'all' || f.gender === search.g)) continue
+      const k = f.prov || '-', row = m.get(k) ?? Array(DECISIONS.length + 2).fill(0)
+      const d = decisionOf(tags.get(f.id)), j = d ? DECISIONS.indexOf(d) : DECISIONS.length
+      row[j]++; row[DECISIONS.length + 1]++; m.set(k, row)
+    }
+    return [...m].sort((a, b) => (a[0] === '-' ? 1 : b[0] === '-' ? -1 : (b[1][0] + b[1][1]) - (a[1][0] + a[1][1]) || b[1][DECISIONS.length + 1] - a[1][DECISIONS.length + 1]))
+  }, [data, search.g, tags])
   // What is narrowing the list right now (besides gender and day), for the empty-list hint.
   const narrowing = [search.ada && `Yang punya: ${search.ada.split(',').map((k) => HAS_LABEL.find(([x]) => x === k)?.[1] ?? k).join(', ')}`,
     (search.umin || search.umax) && 'Umur', search.q && `Cari "${search.q}"`, search.tag && 'Tag'].filter(Boolean) as string[]
@@ -438,10 +451,27 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               ) : (
               <>
               {!build && (
+                <>
                 <div className="sortrow">
+                  <button className="chip" aria-pressed={recap} onClick={() => setRecap((r) => !r)}>Rekap per provinsi</button>
                   <button className="chip" onClick={() => set({ urut: search.urut === 'atas' ? 'bawah' : 'atas' })}>Urut: {search.urut === 'atas' ? 'skor tertinggi dulu' : 'skor terendah dulu'} ⇅</button>
                   <span className="muted small">{tabD ? '↺ mengembalikan ke daftar' : '✕ buang · buka foto untuk Foto → Video → Instagram · centang untuk banyak sekaligus'}</span>
                 </div>
+                {recap && (
+                  <div className="recap">
+                    <table className="list">
+                      <thead><tr><th>Provinsi</th>{DECISIONS.map((d) => <th key={d}>{decisionLabel(d)}</th>)}<th>Belum</th><th>Total</th></tr></thead>
+                      <tbody>
+                        {recapRows.map(([p, r]) => (
+                          <tr key={p} aria-selected={search.prov === p} onClick={() => set({ prov: search.prov === p ? undefined : p })}>
+                            <td>{p === '-' ? 'Tidak diketahui' : p}</td>{r.map((n, k) => <td key={k} className={n ? '' : 'zero'}>{n}</td>)}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                </>
               )}
               {!build && picked.size > 0 && (
                 <div className="selbar">
