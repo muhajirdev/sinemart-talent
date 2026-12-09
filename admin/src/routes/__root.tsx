@@ -1,4 +1,5 @@
 import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
+import uiCss from '@ui-sdk/core/web.css?url'
 import appCss from '../styles.css?url'
 
 export const Route = createRootRoute({
@@ -9,7 +10,7 @@ export const Route = createRootRoute({
       { name: 'robots', content: 'noindex, nofollow, noimageindex' },
       { title: 'Casting' },
     ],
-    links: [{ rel: 'stylesheet', href: appCss }],
+    links: [{ rel: 'stylesheet', href: uiCss }, { rel: 'stylesheet', href: appCss }],
   }),
   shellComponent: RootDocument,
 })
