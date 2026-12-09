@@ -236,9 +236,11 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const shown = useMemo(() => (build ? faces : search.urut === 'atas' ? tabList
     : [...tabList].sort((a, b) => (a.skor ?? 999) - (b.skor ?? 999))), [build, faces, tabList, search.urut])
   const current = data?.tastes?.find((t) => t.key === data.taste)
-  const mark = (f: Face) => setMarks((m) => {
-    const n = new Map(m), v = m.get(f.id)
-    if (!v) n.set(f.id, 'suka'); else if (v === 'suka') n.set(f.id, 'tidak'); else n.delete(f.id)
+  // 2026-12-09 (Muajir: "daripada ajarin 1x klik etc, better ada tombol pas hover"): Suka / Tidak
+  // buttons on the photo; pressing the chosen one again clears it.
+  const markAs = (f: Face, v: 'suka' | 'tidak') => setMarks((m) => {
+    const n = new Map(m)
+    if (m.get(f.id) === v) n.delete(f.id); else n.set(f.id, v)
     return n
   })
   async function post(path: string, body: unknown) {
@@ -360,7 +362,6 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               options={[{ value: '', label: 'Semua orang' }, ...tagCounts.map(([t, c]) => ({ value: t, label: `${t} · ${c}` })), { value: '-', label: 'Belum ditandai' }]} />
           </section>
 
-          {build && <Builder marks={marks} onSave={saveTaste} onCancel={() => { setBuild(false); setMarks(new Map()) }} />}
           <section className="panel">
             <div className="cutrow">
               <div><label className="lab">Batas skor</label><div className="big">{cut}</div></div>
@@ -397,7 +398,8 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
           {error && <p className="err">{error}</p>}
           {loading && !data ? <div className="center muted">Memuat pelamar…</div> : (
             <>
-              {build && <p className="build-hint">Ketuk wajah: sekali = <b className="good">Suka</b>, dua kali = <b className="bad">Tidak</b>, tiga kali = batal. Pilih yang jelas cocok dan jelas tidak cocok.</p>}
+              {/* 2026-12-09 (Muajir: "mana tombol simpan taste"): counts, name and Simpan sit above the photos, not at the bottom of the side panel. */}
+              {build && <Builder marks={marks} onSave={saveTaste} onCancel={() => { setBuild(false); setMarks(new Map()) }} />}
               {n > 0 && !build && (
                 <section className="contrast">
                   <Strip title="Paling atas" tone="good" faces={scored.slice(0, n)} img={img} onOpen={setOpen} />
@@ -433,7 +435,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               )}
               <div className={`grid${loading ? ' dim' : ''}${picked.size ? ' picking' : ''}`}>
                 {shown.map((f) => (
-                  <Tile key={f.id} f={f} tags={tags.get(f.id)} img={img} out={f.skor == null || f.skor < cut} onOpen={build ? mark : setOpen} showOut={search.tab === 'semua' && !build} mark={build ? marks.get(f.id) : undefined}
+                  <Tile key={f.id} f={f} tags={tags.get(f.id)} img={img} out={f.skor == null || f.skor < cut} onOpen={setOpen} onMark={build ? (v) => markAs(f, v) : undefined} showOut={search.tab === 'semua' && !build} mark={build ? marks.get(f.id) : undefined}
                     binned={!!tabD} picked={picked.has(f.id)}
                     onReject={build ? undefined : () => decide([f.id], tabD ? null : REJECT)}
                     onPick={build ? undefined : () => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })} />
@@ -530,7 +532,7 @@ function Strip({ title, tone, faces, img, onOpen }: { title: string; tone: 'good
   )
 }
 
-function Tile({ f, tags, img, out, showOut, onOpen, mark, binned, picked, onReject, onPick }: { f: Face; tags?: string[]; img: ImgFn; out: boolean; showOut: boolean; onOpen: (f: Face) => void; mark?: 'suka' | 'tidak'; binned?: boolean; picked?: boolean; onReject?: () => void; onPick?: () => void }) {
+function Tile({ f, tags, img, out, showOut, onOpen, mark, onMark, binned, picked, onReject, onPick }: { f: Face; tags?: string[]; img: ImgFn; out: boolean; showOut: boolean; onOpen: (f: Face) => void; mark?: 'suka' | 'tidak'; onMark?: (v: 'suka' | 'tidak') => void; binned?: boolean; picked?: boolean; onReject?: () => void; onPick?: () => void }) {
   return (
     <div className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}${picked ? ' picked' : ''}${onPick ? ' can-pick' : ''}${f.ig && f.tt ? ' soc2' : f.ig || f.tt ? ' soc1' : ''}`}>
     <button className="open" onClick={() => onOpen(f)}>
@@ -544,6 +546,12 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark, binned, picked, onReje
       {(displayName(f) || f.ig || f.tt) && <div className="name" title={displayName(f) ?? undefined}>{displayName(f) ?? '\u00a0'}</div>}
     </button>
     {(f.ig || f.tt) && <Socials f={f} />}
+    {onMark && (
+      <span className="markbtns">
+        <button className="suka" aria-pressed={mark === 'suka'} onClick={() => onMark('suka')}>Suka</button>
+        <button className="tidak" aria-pressed={mark === 'tidak'} onClick={() => onMark('tidak')}>Tidak</button>
+      </span>
+    )}
     {onPick && <button className="pick" aria-pressed={!!picked} aria-label="Pilih" onClick={onPick}>{picked ? '✓' : ''}</button>}
     {onReject && <button className={`rej${binned ? ' back' : ''}`} aria-label={binned ? 'Kembalikan' : 'Buang'} title={binned ? 'Kembalikan' : 'Buang (Tidak cocok)'} onClick={onReject}>{binned ? '↺' : '✕'}</button>}
     </div>
@@ -713,16 +721,15 @@ function Builder({ marks, onSave, onCancel }: { marks: Map<number, 'suka' | 'tid
     setBusy(false)
   }
   return (
-    <section className="panel builder">
-      <label className="lab">Taste baru dari foto</label>
-      <div className="stats">
-        <div><b className="good">{suka}</b><span>Suka</span></div>
-        <div><b className="bad">{tidak}</b><span>Tidak</span></div>
+    <section className="builder">
+      <p className="build-hint">Arahkan ke foto, lalu pilih <b className="good">Suka</b> atau <b className="bad">Tidak</b>. Minimal {PHOTO_MIN} Suka dan {PHOTO_MIN} Tidak. Klik foto untuk lihat lebih besar.</p>
+      <div className="build-bar">
+        <span className="cnt"><b className={suka >= PHOTO_MIN ? 'good' : ''}>{suka}</b>/{PHOTO_MIN} Suka</span>
+        <span className="cnt"><b className={tidak >= PHOTO_MIN ? 'bad' : ''}>{tidak}</b>/{PHOTO_MIN} Tidak</span>
+        <input placeholder="Nama taste, mis. Pemeran utama" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+        <button className="primary" disabled={!ready || busy} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan taste'}</button>
+        <button className="ghost" onClick={onCancel}>Batal</button>
       </div>
-      <p className="muted small">Minimal {PHOTO_MIN} Suka dan {PHOTO_MIN} Tidak. Makin banyak contoh, makin bisa dipercaya.</p>
-      <input placeholder="Nama taste, mis. Pemeran utama" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
-      <button className="primary wide" disabled={!ready || busy} onClick={save}>{busy ? 'Menyimpan…' : 'Simpan taste'}</button>
-      <button className="ghost wide" onClick={onCancel}>Batal</button>
       {error && <p className="err">{error}</p>}
     </section>
   )
