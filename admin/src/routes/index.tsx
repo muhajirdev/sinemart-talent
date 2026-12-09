@@ -17,7 +17,7 @@ import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, PRESET_TAG
 // tetap ada di list", "harus bisa di report": one decision per person; deciding takes them
 // off the list into that decision's tab; a report download groups everyone by decision.
 type DTab = 'shortlist' | 'panggil' | 'ragu' | 'dibuang'
-type Search = { source?: string; taste?: string; tag?: string; q?: string; day?: string; ada?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
+type Search = { source?: string; taste?: string; tag?: string; q?: string; day?: string; prov?: string; ada?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
 
 const REJECT = 'Tidak cocok'
 type Contact = { phone: string | null; wa: string | null; email: string | null }
@@ -39,6 +39,8 @@ export const Route = createFileRoute('/')({
     // 2026-12-09 (Muajir: "tambahin age range"): age from the form's Umur answer.
     // 2026-12-09 (Muajir: "cutoff harian ... liat per hari"): sign-up day, YYYY-MM-DD.
     day: typeof s.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(s.day) ? s.day : undefined,
+    // 2026-12-09 (Muajir: "kuota per region"): province, or '-' for unknown.
+    prov: typeof s.prov === 'string' && s.prov.length < 40 ? s.prov : undefined,
     // 2026-12-09 (Muajir: "ga semua kandidat punya video ... filter yang ada foto lain, yang ada video"):
     // comma list of video / foto / sosmed.
     ada: typeof s.ada === 'string' && s.ada ? s.ada : undefined,
@@ -165,9 +167,10 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const faces = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g)
     && (!search.tag || (search.tag === '-' ? !tags.get(f.id)?.length : tags.get(f.id)?.includes(search.tag)))
     && (!search.day || f.day === search.day)
+    && (!search.prov || (search.prov === '-' ? !f.prov : f.prov === search.prov))
     && (!search.ada || search.ada.split(',').every((k) => HAS[k]?.(f) ?? true))
     && (!(search.umin || search.umax) || (f.age != null && f.age >= (search.umin ?? 0) && f.age <= (search.umax ?? 999)))
-    && (!search.q || fuzzy(search.q, `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''}`))), [data, search.g, search.tag, search.q, search.umin, search.umax, search.day, search.ada, tags])
+    && (!search.q || fuzzy(search.q, `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''} ${f.kota ?? ''} ${f.prov ?? ''}`))), [data, search.g, search.tag, search.q, search.umin, search.umax, search.day, search.prov, search.ada, tags])
   const noAge = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g) && f.age == null).length, [data, search.g])
   const hasCount = useMemo(() => Object.fromEntries(Object.entries(HAS).map(([k, fn]) => [k, (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g) && fn(f)).length])), [data, search.g])
   const adaOn = (k: string) => (search.ada ?? '').split(',').includes(k)
@@ -186,6 +189,12 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     }
     return [...all].map((d) => [d, c.get(d) ?? 0] as [string, number]).sort((a, b) => b[0].localeCompare(a[0]))
   }, [data, search.g, search.ada, search.umin, search.umax])
+  // People per province (this gender), most first; '-' = could not tell from the form.
+  const provs = useMemo(() => {
+    const c = new Map<string, number>()
+    for (const f of data?.faces ?? []) if (search.g === 'all' || f.gender === search.g) c.set(f.prov || '-', (c.get(f.prov || '-') ?? 0) + 1)
+    return [...c].sort((a, b) => (a[0] === '-' ? 1 : b[0] === '-' ? -1 : b[1] - a[1]))
+  }, [data, search.g])
   // What is narrowing the list right now (besides gender and day), for the empty-list hint.
   const narrowing = [search.ada && `Yang punya: ${search.ada.split(',').map((k) => HAS_LABEL.find(([x]) => x === k)?.[1] ?? k).join(', ')}`,
     (search.umin || search.umax) && 'Umur', search.q && `Cari "${search.q}"`, search.tag && 'Tag'].filter(Boolean) as string[]
@@ -283,7 +292,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     const { default: writeXlsxFile } = await import('write-excel-file/browser')
     const bold = (v: string) => ({ value: v, fontWeight: 'bold' as const })
     const people = [EXPORT_HEAD.map(bold), ...rows().map(exportCells)]
-    const sheets = [{ data: people, sheet: 'Pelamar', stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 6, 24, 7, 14, 28].map((width) => ({ width })) }]
+    const sheets = [{ data: people, sheet: 'Pelamar', stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 6, 22, 20, 24, 7, 14, 28].map((width) => ({ width })) }]
     if (unread.length) sheets.push({ data: [['No. pelamar', 'Nama', 'Baris form', 'Gender', 'Alasan'].map(bold), ...unread.map((u) => [u.id, u.name ?? null, u.row, u.gender ? GENDER[u.gender] : null, reasonName(u.reason)])], sheet: 'Foto tidak terbaca', stickyRowsCount: 1, columns: [12, 28, 10, 8, 26].map((width) => ({ width })) })
     await writeXlsxFile(sheets as never).toFile(`pelamar-${base}-batas${cut}.xlsx`)
   }
@@ -297,6 +306,13 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
       ...[...DECISIONS, null].map((d) => [d ? decisionLabel(d) : 'Belum diputuskan', count(d, 'm'), count(d, 'f'), count(d)]),
       [bold('Total'), all.filter((f) => f.gender === 'm').length, all.filter((f) => f.gender === 'f').length, all.length]]
     const sheets: unknown[] = [{ data: [[bold(`Laporan casting · ${sourceName(search.source ?? '')}`)], [new Date().toLocaleString('id-ID')], [], ...summary], sheet: 'Ringkasan', columns: [26, 10, 10, 10].map((width) => ({ width })) }]
+    // 2026-12-09 (Muajir: "kita ada kuota per region"): decisions per province.
+    const provNames = [...new Set(all.map((f) => f.prov || 'Tidak diketahui'))].sort((a, b) => (a === 'Tidak diketahui' ? 1 : b === 'Tidak diketahui' ? -1 : a.localeCompare(b)))
+    const perProv = provNames.map((p) => {
+      const inP = all.filter((f) => (f.prov || 'Tidak diketahui') === p)
+      return [p, ...DECISIONS.map((d) => inP.filter((f) => decisionOf(tags.get(f.id)) === d).length), inP.filter((f) => !decisionOf(tags.get(f.id))).length, inP.length]
+    })
+    sheets.push({ data: [['Provinsi', ...DECISIONS.map(decisionLabel), 'Belum diputuskan', 'Total'].map(bold), ...perProv], sheet: 'Per provinsi', stickyRowsCount: 1, columns: [28, 12, 16, 10, 12, 18, 10].map((width) => ({ width })) })
     for (const d of DECISIONS) {
       const list = all.filter((f) => decisionOf(tags.get(f.id)) === d).sort((a, b) => (b.skor ?? -1) - (a.skor ?? -1))
       sheets.push({ data: [EXPORT_HEAD.map(bold), ...list.map((f) => exportCells({ f, status: decisionLabel(d), tags: tags.get(f.id) ?? [] }))], sheet: decisionLabel(d), stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 6, 24, 7, 14, 28].map((width) => ({ width })) })
@@ -337,6 +353,11 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
             <label className="lab">Gender</label>
             <Seg label="Gender" value={search.g} onChange={(g) => set({ g })} options={[{ value: 'm', label: GENDER.m }, { value: 'f', label: GENDER.f }, { value: 'all', label: 'Semua' }]} />
             {days.length > 0 && <>
+              {provs.length > 1 && <>
+                <label className="lab">Provinsi asal</label>
+                <Pick label="Provinsi asal" value={search.prov ?? ''} onChange={(v) => set({ prov: v || undefined })}
+                  options={[{ value: '', label: 'Semua provinsi' }, ...provs.map(([p, n]) => ({ value: p, label: `${p === '-' ? 'Tidak diketahui' : p} · ${n}` }))]} />
+              </>}
               <label className="lab">Tanggal daftar</label>
               <div className="viewrow">
                 <Pick label="Tanggal daftar" value={search.day ?? ''} onChange={(v) => set({ day: v || undefined })}
@@ -546,6 +567,7 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark, onMark, binned, picked
         <span>#{f.id}</span>
       </div>
       {(displayName(f) || f.ig || f.tt) && <div className="name" title={displayName(f) ?? undefined}>{displayName(f) ?? '\u00a0'}</div>}
+      {(f.kota || f.prov) && <div className="place" title={[f.kota, f.prov].filter(Boolean).join(', ')}>{f.kota || f.prov}</div>}
     </button>
     {(f.ig || f.tt) && <Socials f={f} />}
     {onMark && (

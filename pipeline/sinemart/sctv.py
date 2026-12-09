@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import time
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -237,10 +238,54 @@ def day(cell: str) -> str:
     return f"{m[3]}-{int(m[1]):02d}-{int(m[2]):02d}" if m else ""
 
 
+# 2026-12-09 Muajir: province filter on the casting page. The form's "Provinsi Asal" is free text
+# ("jawabarat", "Jakarta Selatan", "Bekasi", "sumatra utara (medan)"), so map it to one of the 38
+# provinces; fall back to "Kota Asal" when the province alone says nothing.
+PROV = [
+    ("Papua Barat Daya", r"papua ?barat ?daya|sorong"), ("Papua Selatan", r"papua ?selatan|merauke"),
+    ("Papua Tengah", r"papua ?tengah|nabire|timika|mimika"), ("Papua Pegunungan", r"papua ?pegunungan|wamena|jayawijaya"),
+    ("Papua Barat", r"papua ?barat|manokwari"), ("Papua", r"papua|jayapura"),
+    ("Maluku Utara", r"maluku ?utara|malut|ternate|tidore"), ("Maluku", r"maluku|ambon"),
+    ("Nusa Tenggara Barat", r"nusa ?tenggara ?barat|\bntb\b|mataram|lombok|sumbawa|bima"),
+    ("Nusa Tenggara Timur", r"nusa ?tenggara ?timur|\bntt\b|\bnnt\b|ruteng|kupang|flores|sumba|maumere|ende"),
+    ("Kalimantan Utara", r"kalimantan ?utara|kaltara|tarakan"), ("Kalimantan Timur", r"kalimantan ?timur|kaltim|samarinda|balikpapan|bontang"),
+    ("Kalimantan Selatan", r"kalimantan ?selatan|kalsel|banjarmasin|banjarbaru"), ("Kalimantan Tengah", r"kalimantan ?tengah|kalteng|palangka"),
+    ("Kalimantan Barat", r"kalimantan ?barat|kalbar|pontianak|singkawang"),
+    ("Sulawesi Utara", r"sulawesi ?utara|sulut|minahasa|manado|bitung|tomohon"), ("Sulawesi Tenggara", r"sulawesi ?tenggara|sultra|kendari"),
+    ("Sulawesi Selatan", r"sulawesi ?selatan|sulsel|makass?ar|gowa|pare ?pare|bone"), ("Sulawesi Tengah", r"sulawesi ?tengah|sulteng|palu"),
+    ("Sulawesi Barat", r"sulawesi ?barat|sulbar|mamuju"), ("Gorontalo", r"gorontalo"),
+    ("Kepulauan Bangka Belitung", r"bangka|belitung|babel|pangkal ?pinang"), ("Kepulauan Riau", r"kepulauan ?riau|kepri|batam|tanjung ?pinang|bintan"),
+    ("Riau", r"riau|raiu|pe[ka]an ?baru|pakanbaru|dumai"), ("Sumatera Utara", r"sumatera ?utara|sumut|medan|sibolga|deli ?serdang|binjai|siantar"),
+    ("Sumatera Barat", r"sumatera ?barat|sumbar|padang|bukit ?tinggi"), ("Sumatera Selatan", r"sumatera ?selatan|sumsel|palembang|prabumulih"),
+    ("Aceh", r"aceh|nad\b|sabang|lhokseumawe"), ("Jambi", r"jambi"), ("Bengkulu", r"bengkulu"), ("Lampung", r"lampung"),
+    ("DI Yogyakarta", r"yogya|jogja|\bdiy\b|\bd\.?i\.? ?y|sleman|bantul"), ("Bali", r"bali|denpasar"),
+    ("Banten", r"banten|baten|tang+e?rang|serang|cilegon|pandeglang|lebak"),
+    ("DKI Jakarta", r"jakarta|jakarata|\bdki\b|jkt"),
+    ("Jawa Barat", r"jawa ?b?a?rat|jawab barat|jabar|bandung|bekasi|bogor|depok|cimahi|cirebon|garut|tasik|karawang|sukabumi|cianjur|kuningan|purwakarta|subang|indramayu|majalengka|sumedang|ciamis|banjar\b"),
+    ("Jawa Tengah", r"jawa ?tengah|jateng|semarang|solo|surakarta|magelang|pekalongan|tegal|purwokerto|banyumas|kudus|klaten|cilacap|salatiga|brebes|blora|demak|jepara|pati|rembang|kebumen|purbalingga|wonosobo|boyolali|sragen|karanganyar|wonogiri|sukoharjo|batang|kendal|grobogan"),
+    ("Jawa Timur", r"jawa ?timur|jatim|surabaya|malang|sidoarjo|kediri|madiun|jember|gresik|banyuwangi|mojokerto|pasuruan|probolinggo|blitar"),
+]
+RX = [(name, re.compile(rx)) for name, rx in PROV]
+def province(prov: str, city: str = "") -> str:
+    for text in (prov, city):
+        t = unicodedata.normalize("NFKC", text).lower().replace("sumatra", "sumatera")
+        t = " ".join(re.sub(r"[-_/.,()]", " ", t).split())
+        for name, rx in RX:
+            if rx.search(t):
+                return name
+    return ""
+
+
+def city(cell: str) -> str:
+    """Kota Asal, tidied ("KOTA BEKASI " -> "Kota Bekasi"), 40 chars max."""
+    t = " ".join(unicodedata.normalize("NFKC", cell).split())[:40]
+    return t.title() if t and not re.search(r"@|\d{3,}", t) else ""
+
+
 def write_names(header: list[str], rows: list[list[str]]) -> bool:
     """Names for the casting page (R2 casting/names/<TAG>.json: id -> [full
     name, nickname, instagram, tiktok, intro video link, age, sign-up day,
-    what that upload really is: video/image/pdf/doc], whitespace collapsed, 80 chars max).
+    what that upload really is: video/image/pdf/doc, province, city], whitespace collapsed, 80 chars max).
     Names and public social handles only: phones and emails never leave the
     sheet. 2026-11-25: Muajir asked for names; 2026-12-08 for IG/TikTok and the
     intro video (the form's own upload link, opens in Drive)."""
@@ -272,6 +317,10 @@ def write_names(header: list[str], rows: list[list[str]]) -> bool:
         found = dict(zip(todo, ex.map(lambda k: file_kind(names[k][4]), todo)))
     for k, v in names.items():
         v.append(found[k] if k in found else (old[k][7] if v[4] else ""))
+    # 9th and 10th fields (2026-12-09 Muajir: "kuota per region"): province (one of the 38) and city.
+    prov, kota = find("provinsi asal"), find("kota asal")
+    for n, r in enumerate(rows):
+        names[str(ID_BASE + n)] += [province(cell(r, prov), cell(r, kota)), city(cell(r, kota))]
     return r2_put(f"casting/names/{TAG}.json", data=json.dumps(names, ensure_ascii=False).encode(), ctype="application/json")
 
 
