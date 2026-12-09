@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { Pick, Range, Seg, TabBar } from '#/lib/ui'
 import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, PRESET_TAGS, exportCells, exportCsv, formRow, reasonName, sourceName, toCsv, unreadableCsv, type Casting, type ExportRow, type Face, type Unreadable } from '#/lib/data'
 
 // 2026-11-24 (Muajir): "allow the filtering or threshold ... so the admin can
@@ -15,7 +17,7 @@ import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, PRESET_TAG
 // tetap ada di list", "harus bisa di report": one decision per person; deciding takes them
 // off the list into that decision's tab; a report download groups everyone by decision.
 type DTab = 'shortlist' | 'panggil' | 'ragu' | 'dibuang'
-type Search = { source?: string; taste?: string; tag?: string; q?: string; day?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
+type Search = { source?: string; taste?: string; tag?: string; q?: string; day?: string; ada?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
 
 const REJECT = 'Tidak cocok'
 const DECISIONS: string[] = ['Shortlist', 'Panggil casting', 'Ragu', REJECT]
@@ -33,6 +35,9 @@ export const Route = createFileRoute('/')({
     // 2026-12-09 (Muajir: "tambahin age range"): age from the form's Umur answer.
     // 2026-12-09 (Muajir: "cutoff harian ... liat per hari"): sign-up day, YYYY-MM-DD.
     day: typeof s.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(s.day) ? s.day : undefined,
+    // 2026-12-09 (Muajir: "ga semua kandidat punya video ... filter yang ada foto lain, yang ada video"):
+    // comma list of video / foto / sosmed.
+    ada: typeof s.ada === 'string' && s.ada ? s.ada : undefined,
     umin: Number(s.umin) > 0 ? Number(s.umin) : undefined,
     umax: Number(s.umax) > 0 ? Number(s.umax) : undefined,
     g: s.g === 'f' || s.g === 'all' ? s.g : 'm',
@@ -140,9 +145,13 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const faces = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g)
     && (!search.tag || (search.tag === '-' ? !tags.get(f.id)?.length : tags.get(f.id)?.includes(search.tag)))
     && (!search.day || f.day === search.day)
+    && (!search.ada || search.ada.split(',').every((k) => HAS[k]?.(f) ?? true))
     && (!(search.umin || search.umax) || (f.age != null && f.age >= (search.umin ?? 0) && f.age <= (search.umax ?? 999)))
-    && (!search.q || `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''}`.toLowerCase().includes(search.q.toLowerCase()))), [data, search.g, search.tag, search.q, search.umin, search.umax, search.day, tags])
+    && (!search.q || fuzzy(search.q, `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''}`))), [data, search.g, search.tag, search.q, search.umin, search.umax, search.day, search.ada, tags])
   const noAge = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g) && f.age == null).length, [data, search.g])
+  const hasCount = useMemo(() => Object.fromEntries(Object.entries(HAS).map(([k, fn]) => [k, (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g) && fn(f)).length])), [data, search.g])
+  const adaOn = (k: string) => (search.ada ?? '').split(',').includes(k)
+  const toggleAda = (k: string) => { const cur = (search.ada ?? '').split(',').filter(Boolean); const nx = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]; set({ ada: nx.join(',') || undefined }) }
   // Sign-ups per day (this gender), newest first.
   const days = useMemo(() => {
     const c = new Map<string, number>()
@@ -278,57 +287,48 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
             onSave={(name) => saveView(name, false)} onRemove={(name) => saveView(name, true)} />
           <section className="panel">
             <label className="lab">Sumber pelamar</label>
-            <select value={search.source ?? ''} onChange={(e) => set({ source: e.target.value || undefined, cut: 0 })}>
-              {data?.sources.map((s) => <option key={s.source} value={s.source}>{sourceName(s.source)} · {s.n}</option>)}
-            </select>
+            <Pick label="Sumber pelamar" value={search.source ?? ''} onChange={(v) => set({ source: v || undefined, cut: 0 })}
+              options={(data?.sources ?? []).map((s) => ({ value: s.source, label: `${sourceName(s.source)} · ${s.n}` }))} />
             <label className="lab">Taste</label>
-            <select value={search.taste ?? ''} onChange={(e) => set({ taste: e.target.value || undefined })}>
-              <option value="">Tim (semua penilai)</option>
-              {!!data?.tastes?.some((t) => t.kind === 'foto') && (
-                <optgroup label="Dari contoh foto">
-                  {data.tastes.filter((t) => t.kind === 'foto').map((t) => <option key={t.key} value={t.key}>{t.name} · {t.n} foto</option>)}
-                </optgroup>
-              )}
-              <optgroup label="Taste penilai">
-                {data?.tastes?.filter((t) => t.kind === 'rater').map((t) => <option key={t.key} value={t.key}>{t.name} · {t.n} pilihan</option>)}
-              </optgroup>
-            </select>
+            <Pick label="Taste" value={search.taste ?? ''} onChange={(v) => set({ taste: v || undefined })}
+              options={[{ value: '', label: 'Tim (semua penilai)' }]}
+              groups={[
+                { label: 'Dari contoh foto', options: (data?.tastes ?? []).filter((t) => t.kind === 'foto').map((t) => ({ value: t.key, label: `${t.name} · ${t.n} foto` })) },
+                { label: 'Taste penilai', options: (data?.tastes ?? []).filter((t) => t.kind === 'rater').map((t) => ({ value: t.key, label: `${t.name} · ${t.n} pilihan` })) },
+              ]} />
             <div className="presets taste-actions">
               {!build && <button className="chip" onClick={() => { setBuild(true); setMarks(new Map()) }}>+ Buat taste dari foto</button>}
               {current?.kind === 'foto' && !build && <button className="chip" onClick={deleteTaste}>Hapus taste ini</button>}
             </div>
             {search.taste && data && data.taste !== search.taste && !loading && <p className="muted small">Taste ini belum cukup pilihan, jadi pakai taste tim.</p>}
             <label className="lab">Gender</label>
-            <div className="seg">
-              {(['m', 'f', 'all'] as const).map((g) => (
-                <button key={g} aria-pressed={search.g === g} onClick={() => set({ g })}>{g === 'all' ? 'Semua' : GENDER[g]}</button>
-              ))}
-            </div>
+            <Seg label="Gender" value={search.g} onChange={(g) => set({ g })} options={[{ value: 'm', label: GENDER.m }, { value: 'f', label: GENDER.f }, { value: 'all', label: 'Semua' }]} />
             {days.length > 0 && <>
               <label className="lab">Tanggal daftar</label>
               <div className="viewrow">
-                <select value={search.day ?? ''} onChange={(e) => set({ day: e.target.value || undefined })}>
-                  <option value="">Semua tanggal</option>
-                  {days.map(([d, n]) => <option key={d} value={d}>{dayName(d)} · {n} orang</option>)}
-                </select>
+                <Pick label="Tanggal daftar" value={search.day ?? ''} onChange={(v) => set({ day: v || undefined })}
+                  options={[{ value: '', label: 'Semua tanggal' }, ...days.map(([d, n]) => ({ value: d, label: `${dayName(d)} · ${n} orang` }))]} />
                 {search.day && <button className="chip" onClick={() => { const i = days.findIndex(([d]) => d === search.day); if (i < days.length - 1) set({ day: days[i + 1][0] }) }}>‹</button>}
                 {search.day && <button className="chip" onClick={() => { const i = days.findIndex(([d]) => d === search.day); if (i > 0) set({ day: days[i - 1][0] }) }}>›</button>}
               </div>
             </>}
-            <label className="lab">Umur</label>
-            <div className="agerow">
-              <input type="number" min={10} max={70} placeholder="dari" value={search.umin ?? ''} onChange={(e) => set({ umin: Number(e.target.value) || undefined })} aria-label="Umur dari" />
-              <span className="muted">–</span>
-              <input type="number" min={10} max={70} placeholder="sampai" value={search.umax ?? ''} onChange={(e) => set({ umax: Number(e.target.value) || undefined })} aria-label="Umur sampai" />
-              {(search.umin || search.umax) && <button className="chip" onClick={() => set({ umin: undefined, umax: undefined })}>Semua umur</button>}
+            <label className="lab">Yang punya</label>
+            <div className="presets adarow">
+              {HAS_LABEL.map(([k, l]) => <button key={k} className="chip" aria-pressed={adaOn(k)} onClick={() => toggleAda(k)}>{adaOn(k) ? '✓ ' : ''}{l} · {hasCount[k] ?? 0}</button>)}
             </div>
+            <div className="labrow"><label className="lab">Umur</label><span className="val">{ageLabel(search.umin, search.umax)}</span></div>
+            {/* 2026-12-09 (Muajir: "umur kalau bisa ada pre selected nya"): ready-made bands, then fine-tune on the slider. */}
+            <div className="presets agepre">
+              {AGE_PRESETS.map(([l, lo, hi]) => (
+                <button key={l} className="chip" aria-pressed={(search.umin ?? 0) === (lo ?? 0) && (search.umax ?? 0) === (hi ?? 0)} onClick={() => set({ umin: lo, umax: hi })}>{l}</button>
+              ))}
+            </div>
+            <Range min={AGE_MIN} max={AGE_MAX} labels={['Umur dari', 'Umur sampai']} value={[search.umin ?? AGE_MIN, search.umax ?? AGE_MAX]}
+              onChange={(v) => { const [lo, hi] = v as [number, number]; set({ umin: lo > AGE_MIN ? lo : undefined, umax: hi < AGE_MAX ? hi : undefined }) }} />
             {(search.umin || search.umax) && noAge > 0 && <p className="muted small">{noAge} orang tanpa umur di form tidak ditampilkan.</p>}
             <label className="lab">Tag</label>
-            <select value={search.tag ?? ''} onChange={(e) => set({ tag: e.target.value || undefined })}>
-              <option value="">Semua orang</option>
-              {tagCounts.map(([t, c]) => <option key={t} value={t}>{t} · {c}</option>)}
-              <option value="-">Belum ditandai</option>
-            </select>
+            <Pick label="Tag" value={search.tag ?? ''} onChange={(v) => set({ tag: v || undefined })}
+              options={[{ value: '', label: 'Semua orang' }, ...tagCounts.map(([t, c]) => ({ value: t, label: `${t} · ${c}` })), { value: '-', label: 'Belum ditandai' }]} />
           </section>
 
           {build && <Builder marks={marks} onSave={saveTaste} onCancel={() => { setBuild(false); setMarks(new Map()) }} />}
@@ -338,7 +338,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               <div className="pct">{scored.length ? Math.round((100 * dropped.length) / scored.length) : 0}%<span>tersaring</span></div>
             </div>
             <Histogram faces={scored} cut={cut} onCut={setCut} />
-            <input type="range" min={0} max={100} value={cut} onChange={(e) => setCut(Number(e.target.value))} aria-label="Batas skor" />
+            <Range min={0} max={100} labels={['Batas skor']} value={cut} onChange={(v) => setCut(v as number)} />
             <div className="presets">
               <span className="muted">Saring terbawah</span>
               {[10, 25, 50].map((p) => <button key={p} className="chip" onClick={() => setCut(cutForBottom(p))}>{p}%</button>)}
@@ -375,13 +375,10 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                   <Strip title="Paling bawah" tone="bad" faces={scored.slice(-n).reverse()} img={img} onOpen={setOpen} />
                 </section>
               )}
-              {!build && <input className="search" type="search" placeholder="Cari nama atau nomor pelamar…" defaultValue={search.q ?? ''}
+              {!build && <input className="search" type="search" placeholder="Cari nama, panggilan, IG/TikTok atau nomor…" defaultValue={search.q ?? ''}
                 onChange={(e) => set({ q: e.target.value.trim() || undefined })} />}
-              {!build && <nav className="tabs">
-                {([['lolos', `Lolos · ${kept.length}`], ['tersaring', `Tersaring · ${dropped.length}`], ['semua', `Belum diputuskan · ${active.length}`], ...DTABS.map(([k, d]) => [k, `${decisionLabel(d)} · ${byDecision.get(d)?.length ?? 0}`] as const), ...(unread.length ? [['tidak-terbaca', `Foto tidak terbaca · ${unread.length}`] as const] : [])] as const).map(([t, label]) => (
-                  <button key={t} aria-pressed={search.tab === t} onClick={() => set({ tab: t })}>{label}</button>
-                ))}
-              </nav>}
+              {!build && <TabBar label="Daftar" value={search.tab} onChange={(t) => set({ tab: t })}
+                tabs={[['lolos', `Lolos · ${kept.length}`], ['tersaring', `Tersaring · ${dropped.length}`], ['semua', `Belum diputuskan · ${active.length}`], ...DTABS.map(([k, d]) => [k, `${decisionLabel(d)} · ${byDecision.get(d)?.length ?? 0}`] as const), ...(unread.length ? [['tidak-terbaca', `Foto tidak terbaca · ${unread.length}`] as const] : [])] as readonly (readonly [Search['tab'], string])[]} />}
               {search.tab === 'tidak-terbaca' && !build ? (
                 <Unread list={unread} onDownload={() => save(unreadableCsv(unread), `foto-tidak-terbaca-${search.source ?? 'semua'}${g}.csv`)} />
               ) : (
@@ -389,7 +386,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               {!build && (
                 <div className="sortrow">
                   <button className="chip" onClick={() => set({ urut: search.urut === 'atas' ? 'bawah' : 'atas' })}>Urut: {search.urut === 'atas' ? 'skor tertinggi dulu' : 'skor terendah dulu'} ⇅</button>
-                  <span className="muted small">{tabD ? 'Ketuk ↺ untuk mengembalikan ke daftar.' : 'Ketuk ✕ untuk membuang. Buka foto untuk Shortlist / Panggil casting / Ragu. Centang beberapa untuk sekaligus.'}</span>
+                  <span className="muted small">{tabD ? '↺ mengembalikan ke daftar' : '✕ buang · buka foto untuk Foto → Video → Instagram · centang untuk banyak sekaligus'}</span>
                 </div>
               )}
               {!build && picked.size > 0 && (
@@ -405,7 +402,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                   <button className="ghost" onClick={() => setPicked(new Set())}>Batal pilih</button>
                 </div>
               )}
-              <div className={`grid${loading ? ' dim' : ''}`}>
+              <div className={`grid${loading ? ' dim' : ''}${picked.size ? ' picking' : ''}`}>
                 {shown.map((f) => (
                   <Tile key={f.id} f={f} tags={tags.get(f.id)} img={img} out={f.skor == null || f.skor < cut} onOpen={build ? mark : setOpen} showOut={search.tab === 'semua' && !build} mark={build ? marks.get(f.id) : undefined}
                     binned={!!tabD} picked={picked.has(f.id)}
@@ -538,44 +535,95 @@ function Socials({ f }: { f: Face }) {
 function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, onMove, onDecide }: { token: string; list: Face[]; face: Face; cut: number; img: ImgFn; tags: string[]; allTags: string[]; onTag: (t: string) => void; onClose: () => void; onMove: (f: Face) => void; onDecide: (f: Face, d: string | null) => void }) {
   const [typed, setTyped] = useState('')
   const [n, setN] = useState(-1) // -1 = face crop, 0.. = whole photos
-  useEffect(() => setN(-1), [face])
+  // 2026-12-09 (Muajir: "Foto → Video → IG ... we should optimize the UI / UX around this flow"):
+  // the viewer walks one person through the team's own order. Bad photo = Buang; good = Lanjut to the
+  // intro video; good video = Lanjut to Instagram to confirm, then the final decision.
+  const [step, setStep] = useState(0)
+  useEffect(() => { setN(-1); setStep(0) }, [face])
   // Form answers (age, height, city, experience...) for the detail card.
-  const [details, setDetails] = useState<[string, string][]>([])
+  // 2026-12-09 (Muajir: "the height change because new data loaded"): answers are cached and the
+  // neighbours are fetched ahead, and the card keeps its size while one loads.
+  const [details, setDetails] = useState<[string, string][] | null>(DETAILS.get(face.id) ?? null)
+  const i = list.indexOf(face)
   useEffect(() => {
     let live = true
-    setDetails([])
-    fetch(`/api/casting/detail?source=${encodeURIComponent(face.source)}&id=${face.id}`, { headers: { 'x-rater-token': token } })
-      .then((r) => (r.ok ? (r.json() as Promise<{ details?: [string, string][] }>) : { details: [] }))
-      .then((d: { details?: [string, string][] }) => { if (live) setDetails(d.details ?? []) }, () => {})
+    const load = (f: Face) => {
+      if (DETAILS.has(f.id)) return Promise.resolve(DETAILS.get(f.id)!)
+      return fetch(`/api/casting/detail?source=${encodeURIComponent(f.source)}&id=${f.id}`, { headers: { 'x-rater-token': token } })
+        .then((r) => (r.ok ? (r.json() as Promise<{ details?: [string, string][] }>) : { details: [] }))
+        .then((d: { details?: [string, string][] }) => { DETAILS.set(f.id, d.details ?? []); return d.details ?? [] }, () => [] as [string, string][])
+    }
+    setDetails(DETAILS.get(face.id) ?? null)
+    load(face).then((d) => { if (live) setDetails(d) })
+    for (const nb of [list[i + 1], list[i + 2], list[i - 1]]) if (nb) load(nb)
     return () => { live = false }
-  }, [face, token])
-  const i = list.indexOf(face)
+  }, [face, token]) // eslint-disable-line react-hooks/exhaustive-deps
   const go = useCallback((d: number) => { const j = i + d; if (j >= 0 && j < list.length) onMove(list[j]) }, [i, list, onMove])
   // Decide (tapping the current decision again clears it) and go straight to the next person.
   const dec = decisionOf(tags)
   const decideNext = useCallback((d: string | null) => { const next = list[i + 1] ?? list[i - 1]; onDecide(face, d); if (next && next !== face) onMove(next); else onClose() }, [i, list, face, onDecide, onMove, onClose])
   const drop = useCallback(() => decideNext(dec === REJECT ? null : REJECT), [decideNext, dec])
+  const next = useCallback(() => setStep((s) => Math.min(2, s + 1)), [])
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; if (e.key === 'Escape') onClose(); if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); if (e.key === 'x' || e.key === 'X') drop() }
+    const k = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return
+      if (e.key === 'Escape') onClose()
+      if (e.key === 'ArrowLeft') go(-1)
+      if (e.key === 'ArrowRight') go(1)
+      if (e.key === 'x' || e.key === 'X') drop()
+      if (e.key === 'Enter' && step < 2) { e.preventDefault(); next() }
+      if (step === 2 && ['1', '2', '3'].includes(e.key)) decideNext(DECISIONS[Number(e.key) - 1])
+    }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [go, onClose, drop])
+  }, [go, onClose, drop, next, step, decideNext])
+  const embed = face.video?.replace(/\/view.*$/, '/preview')
   const row = formRow(face)
   const out = face.skor == null || face.skor < cut
   return (
-    <div className="viewer" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet">
+    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogBackdrop className="viewer-bg" />
+      <DialogContent className="sheet">
+        <DialogTitle className="sr-only">{displayName(face) ?? `#${face.id}`}</DialogTitle>
         <button className="x ghost" onClick={onClose} aria-label="Tutup">✕</button>
-        <img className="photo" src={img(face.id, n < 0 ? undefined : n)} alt="" />
-        {face.n_photos > 0 && (
-          <div className="thumbs">
-            {[-1, ...Array.from({ length: face.n_photos }, (_, k) => k)].map((k) => (
-              <button key={k} aria-pressed={k === n} onClick={() => setN(k)}><img src={img(face.id, k < 0 ? undefined : k)} alt="" /></button>
-            ))}
+        <ol className="steps">
+          {['Foto', 'Video', 'Instagram'].map((l, k) => (
+            <li key={l}><button aria-current={step === k ? 'step' : undefined} data-done={k < step ? '' : undefined} onClick={() => setStep(k)}><span>{k + 1}</span>{l}</button></li>
+          ))}
+        </ol>
+        {step === 0 && <>
+          <img className="photo" src={img(face.id, n < 0 ? undefined : n)} alt="" />
+          {face.n_photos > 0 && (
+            <div className="thumbs">
+              {[-1, ...Array.from({ length: face.n_photos }, (_, k) => k)].map((k) => (
+                <button key={k} aria-pressed={k === n} onClick={() => setN(k)}><img src={img(face.id, k < 0 ? undefined : k)} alt="" /></button>
+              ))}
+            </div>
+          )}
+        </>}
+        {step === 1 && (embed
+          ? <iframe key={embed} className="video" src={embed} allow="autoplay; fullscreen" title="Video perkenalan" />
+          : <div className="empty-step">Tidak ada video perkenalan di form.</div>)}
+        {step === 2 && (
+          <div className="ig-step">
+            <img src={img(face.id)} alt="" />
+            <div>
+              {face.ig ? <a className="bigbtn" href={igUrl(face.ig)} target="_blank" rel="noopener noreferrer">Buka Instagram {handleLabel(face.ig)} ↗</a> : <p className="muted">Tidak ada Instagram di form.</p>}
+              {face.tt && <a className="bigbtn ghostbtn" href={ttUrl(face.tt)} target="_blank" rel="noopener noreferrer">Buka TikTok {handleLabel(face.tt)} ↗</a>}
+              <p className="muted small">Cek akunnya, lalu pilih keputusan di bawah.</p>
+            </div>
           </div>
         )}
+        <div className="actions">
+          <button className={`act rej${dec === REJECT ? ' on' : ''}`} onClick={drop}>{dec === REJECT ? '↺ Kembalikan' : '✕ Buang'}<kbd>X</kbd></button>
+          {step < 2
+            ? <button className="act go" onClick={next}>Lanjut: {step === 0 ? 'Video' : 'Instagram'} →<kbd>Enter</kbd></button>
+            : DECISIONS.filter((d) => d !== REJECT).map((d, k) => (
+              <button key={d} className="act pickd" aria-pressed={dec === d} onClick={() => decideNext(dec === d ? null : d)}>{dec === d ? '✓ ' : ''}{d}<kbd>{k + 1}</kbd></button>
+            ))}
+        </div>
         <div className="info">
-          <div className={`score ${out ? 'bad' : 'good'}`}>{face.skor == null ? '–' : Math.round(face.skor)}</div>
+          <div className={`score ${out ? "bad" : "good"}`}><small>Skor</small>{face.skor == null ? "–" : Math.round(face.skor)}</div>
           <div>
             <div className="vname">{displayName(face) ?? 'Tanpa nama'}</div>
             {(face.ig || face.tt || face.video) && (
@@ -587,19 +635,10 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
             )}
             <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
             <div className="muted small">#{face.id}{row ? ` · baris ${row} di form` : ''} · {face.gender ? GENDER[face.gender] : '–'} · {sourceName(face.source)}</div>
-            {details.length > 0 && (
-              <dl className="details">
-                {details.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{/^https?:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</dd></div>)}
-              </dl>
-            )}
+            <dl className={`details${details ? '' : ' loading'}`}>
+              {(details ?? DETAIL_SKELETON).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{/^https?:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</dd></div>)}
+            </dl>
           </div>
-        </div>
-        <div className="decide">
-          {DECISIONS.map((d) => (
-            <button key={d} className={`chip dchip${d === REJECT ? ' rejd' : ''}`} aria-pressed={dec === d} onClick={() => decideNext(dec === d ? null : d)}>
-              {dec === d ? '✓ ' : ''}{d === REJECT ? '✕ Buang' : d}{d === REJECT && <kbd>X</kbd>}
-            </button>
-          ))}
         </div>
         <div className="tagbox">
           {[...new Set([...allTags, ...tags.filter((t) => !DECISIONS.includes(t))])].map((t) => (
@@ -614,8 +653,8 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
           <span className="muted small">{i + 1} / {list.length}</span>
           <button className="chip" disabled={i < 0 || i >= list.length - 1} onClick={() => go(1)}>Berikutnya ›</button>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -659,10 +698,8 @@ function Views({ views, onLoad, onSave, onRemove }: { views: { name: string; q: 
     <section className="panel views">
       <label className="lab">Tampilan tersimpan</label>
       <div className="viewrow">
-        <select value={pick} onChange={(e) => { setPick(e.target.value); const v = views.find((x) => x.name === e.target.value); if (v) onLoad(v.q) }}>
-          <option value="">{views.length ? 'Pilih tampilan…' : 'Belum ada tampilan'}</option>
-          {views.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
-        </select>
+        <Pick label="Tampilan tersimpan" value={pick} onChange={(n) => { setPick(n); const v = views.find((x) => x.name === n); if (v) onLoad(v.q) }}
+          options={[{ value: '', label: views.length ? 'Pilih tampilan…' : 'Belum ada tampilan' }, ...views.map((v) => ({ value: v.name, label: v.name }))]} />
         {pick && <button className="chip" onClick={() => { onRemove(pick); setPick('') }} title="Hapus tampilan ini">Hapus</button>}
       </div>
       {naming ? (
@@ -678,3 +715,34 @@ function Views({ views, onLoad, onSave, onRemove }: { views: { name: string; q: 
 }
 
 const dayName = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })
+
+// Age slider bounds: the ends mean "no limit" (form answers run ~13 to 40+).
+const AGE_MIN = 13, AGE_MAX = 40
+const AGE_PRESETS: [string, number | undefined, number | undefined][] = [['Semua', undefined, undefined], ['≤ 17', undefined, 17], ['18–20', 18, 20], ['21–25', 21, 25], ['26–30', 26, 30], ['31+', 31, undefined]]
+const ageLabel = (lo?: number, hi?: number) => (!lo && !hi ? 'Semua umur' : !lo ? `≤ ${hi}` : !hi ? `${lo}+` : lo === hi ? `${lo}` : `${lo}–${hi}`)
+
+const HAS: Record<string, (f: Face) => boolean> = { video: (f) => !!f.video, foto: (f) => f.n_photos > 1, sosmed: (f) => !!(f.ig || f.tt) }
+const HAS_LABEL: [string, string][] = [['video', 'Video'], ['foto', 'Foto lain'], ['sosmed', 'IG / TikTok']]
+
+// 2026-12-09 (Muajir: "search already fuzzy?"): typo-tolerant search over number, name, nickname
+// and IG/TikTok. Every typed word must match some word: as a part of it, or within 1 typo
+// (2 for words of 8+ letters) of its start. Numbers must match exactly.
+const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
+function near(a: string, b: string, max: number) {
+  // edit distance between a and the best prefix of b, stopping early once it can't be <= max
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    if (Math.min(...cur) > max) return false
+    prev = cur
+  }
+  return Math.min(...prev) <= max
+}
+function fuzzy(q: string, text: string) {
+  const words = norm(text).split(' '), joined = words.join('')
+  return norm(q).split(' ').filter(Boolean).every((w) => joined.includes(w) || words.some((t) => t.includes(w) || (w.length >= 3 && !/\d/.test(w) && near(w, t, w.length >= 8 ? 2 : 1))))
+}
+
+const DETAILS = new Map<number, [string, string][]>()
+const DETAIL_SKELETON: [string, string][] = ['Daftar', 'Umur', 'Tinggi / berat', 'Provinsi', 'Kota'].map((k) => [k, ' '])
