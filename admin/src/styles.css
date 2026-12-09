@@ -164,3 +164,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 10px
 .dropbtn { background: var(--bad); color: #fff; border-radius: 10px; padding: 11px; font-weight: 600; font-size: 15px; }
 .dropbtn.back { background: var(--good); }
 .dropbtn kbd { font: inherit; font-size: 12px; opacity: .8; border: 1px solid #fff8; border-radius: 4px; padding: 0 5px; margin-left: 6px; }
+/* 2026-12-09: one decision per person */
+.decide { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.decide .dchip { justify-content: center; padding: 10px 6px; font-weight: 600; }
+.decide .dchip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.decide .dchip.rejd { color: var(--bad); border-color: var(--bad); }
+.decide .dchip.rejd[aria-pressed="true"] { background: var(--bad); color: #fff; }
+.decide kbd { font: inherit; font-size: 11px; opacity: .7; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; margin-left: 6px; }
+.report { margin-top: 8px; background: var(--fg); color: var(--bg); }
+@media (max-width: 520px) { .decide { grid-template-columns: repeat(2, 1fr); } }

@@ -11,9 +11,18 @@ import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, PRESET_TAG
 // 2026-12-08 (Muajir: "the UX should be optimized more on filtering out"): one tap on a
 // photo's ✕ tags it Tidak cocok and it leaves every list for the Dibuang tab; lowest
 // score first by default; tick several and drop them at once.
-type Search = { source?: string; taste?: string; tag?: string; q?: string; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | 'dibuang' | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
+// 2026-12-09 (management): "harusnya bisa diklik salah satu aja ... sekarang ga ngaruh masih
+// tetap ada di list", "harus bisa di report": one decision per person; deciding takes them
+// off the list into that decision's tab; a report download groups everyone by decision.
+type DTab = 'shortlist' | 'panggil' | 'ragu' | 'dibuang'
+type Search = { source?: string; taste?: string; tag?: string; q?: string; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
 
 const REJECT = 'Tidak cocok'
+const DECISIONS: string[] = ['Shortlist', 'Panggil casting', 'Ragu', REJECT]
+const DTABS: [DTab, string][] = [['shortlist', 'Shortlist'], ['panggil', 'Panggil casting'], ['ragu', 'Ragu'], ['dibuang', REJECT]]
+const tabDecision = (t: string) => DTABS.find(([k]) => k === t)?.[1] ?? null
+const decisionLabel = (d: string) => (d === REJECT ? 'Dibuang' : d)
+const decisionOf = (tags: string[] | undefined) => DECISIONS.find((d) => tags?.includes(d)) ?? null
 
 export const Route = createFileRoute('/')({
   validateSearch: (s: Record<string, unknown>): Search => ({
@@ -23,7 +32,7 @@ export const Route = createFileRoute('/')({
     q: s.q == null || s.q === '' ? undefined : String(s.q),
     g: s.g === 'f' || s.g === 'all' ? s.g : 'm',
     cut: Math.max(0, Math.min(100, Number(s.cut) || 0)),
-    tab: s.tab === 'tersaring' || s.tab === 'semua' || s.tab === 'dibuang' || s.tab === 'tidak-terbaca' ? s.tab : 'lolos',
+    tab: s.tab === 'tersaring' || s.tab === 'semua' || s.tab === 'tidak-terbaca' || tabDecision(String(s.tab)) ? (s.tab as Search['tab']) : 'lolos',
     urut: s.urut === 'atas' ? 'atas' : 'bawah',
   }),
   component: Page,
@@ -49,21 +58,23 @@ function Login({ onToken }: { onToken: (t: string) => void }) {
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setBusy(true); setError('')
-    const name = String(new FormData(e.currentTarget).get('name') ?? '')
+    const form = new FormData(e.currentTarget)
+    const name = String(form.get('name') ?? ''), password = String(form.get('password') ?? '')
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) })
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, password }) })
       const d = (await r.json()) as { token?: string; error?: string }
       if (d.token) onToken(d.token)
-      else setError('Ketik nama kamu dulu.')
+      else setError(r.status === 401 ? 'Password salah.' : 'Ketik nama kamu dulu.')
     } catch { setError('Koneksi putus. Coba lagi.') }
     setBusy(false)
   }
   return (
     <div className="center">
       <form className="login" onSubmit={submit}>
-        <div className="brand">Sinemart <span>Casting</span></div>
+        <div className="brand"><span>Casting</span></div>
         <p className="muted">Masuk dengan nama kamu untuk menyaring pelamar.</p>
         <input name="name" placeholder="Nama" autoComplete="name" autoFocus />
+        <input name="password" type="password" placeholder="Password" autoComplete="current-password" />
         <button className="primary" disabled={busy}>{busy ? 'Masuk…' : 'Masuk'}</button>
         {error && <p className="err">{error}</p>}
       </form>
@@ -85,7 +96,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const [reload, setReload] = useState(0)
   const [tags, setTags] = useState<Map<number, string[]>>(new Map())
   const [picked, setPicked] = useState<Set<number>>(new Set())
-  const [undo, setUndo] = useState<{ ids: number[]; on: boolean } | null>(null)
+  const [undo, setUndo] = useState<{ prev: [number, string | null][]; d: string | null } | null>(null)
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 7000); return () => clearTimeout(t) }, [undo])
   useEffect(() => setPicked(new Set()), [search.tab, search.source, search.g, search.tag, search.q])
   const [cut, setCut] = useState(search.cut) // follows the slider at once; the URL catches up
@@ -129,25 +140,40 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     const r = await post('/api/casting/tag', { id: f.id, tag, on })
     if (!r.ok) setReload((x) => x + 1) // didn't save: show what the server has
   }
-  // Drop (or bring back) many at once; the undo toast reverses the last one.
-  async function reject(ids: number[], on: boolean, toast = true) {
-    const todo = ids.filter((id) => (tags.get(id) ?? []).includes(REJECT) !== on)
+  // Give many people one decision (null = undecided again), dropping any other decision
+  // they had; the undo toast puts back what each had before.
+  async function decide(ids: number[], d: string | null, toast = true) {
+    const todo = ids.filter((id) => decisionOf(tags.get(id)) !== d || (tags.get(id) ?? []).filter((t) => DECISIONS.includes(t)).length > 1)
     if (!todo.length) return
-    setTags((m) => { const n = new Map(m); for (const id of todo) { const cur = n.get(id) ?? []; n.set(id, on ? [...cur, REJECT] : cur.filter((t) => t !== REJECT)) } return n })
+    const calls: { id: number; tag: string; on: boolean }[] = []
+    for (const id of todo) {
+      for (const t of tags.get(id) ?? []) if (DECISIONS.includes(t) && t !== d) calls.push({ id, tag: t, on: false })
+      if (d && !(tags.get(id) ?? []).includes(d)) calls.push({ id, tag: d, on: true })
+    }
+    if (toast) setUndo({ prev: todo.map((id) => [id, decisionOf(tags.get(id))]), d })
+    setTags((m) => { const n = new Map(m); for (const id of todo) { const cur = (n.get(id) ?? []).filter((t) => !DECISIONS.includes(t)); n.set(id, d ? [...cur, d] : cur) } return n })
     setPicked(new Set())
-    if (toast) setUndo({ ids: todo, on })
-    const rs = await Promise.all(todo.map((id) => post('/api/casting/tag', { id, tag: REJECT, on }).catch(() => ({ ok: false }))))
+    const rs = await Promise.all(calls.map((c) => post('/api/casting/tag', c).catch(() => ({ ok: false }))))
     if (rs.some((x) => !x.ok)) setReload((x) => x + 1)
   }
-  const isOut = useCallback((f: Face) => (tags.get(f.id) ?? []).includes(REJECT), [tags])
-  // Dropped people leave every list (unless the Tidak cocok tag itself is picked as the filter).
-  const binned = useMemo(() => faces.filter(isOut), [faces, isOut])
-  const active = useMemo(() => (search.tag === REJECT ? faces : faces.filter((f) => !isOut(f))), [faces, isOut, search.tag])
+  function undoLast() {
+    if (!undo) return
+    const by = new Map<string | null, number[]>()
+    for (const [id, d] of undo.prev) by.set(d, [...(by.get(d) ?? []), id])
+    for (const [d, ids] of by) decide(ids, d, false)
+    setUndo(null)
+  }
+  const decided = useCallback((f: Face) => decisionOf(tags.get(f.id)) != null, [tags])
+  // Decided people leave every list (unless a decision is picked as the Tag filter).
+  const byDecision = useMemo(() => new Map(DECISIONS.map((d) => [d, faces.filter((f) => decisionOf(tags.get(f.id)) === d)])), [faces, tags])
+  const nDecided = useMemo(() => [...byDecision.values()].reduce((a, l) => a + l.length, 0), [byDecision])
+  const active = useMemo(() => (search.tag && DECISIONS.includes(search.tag) ? faces : faces.filter((f) => !decided(f))), [faces, decided, search.tag])
   const scored = useMemo(() => active.filter((f) => f.skor != null), [active])
   const kept = useMemo(() => scored.filter((f) => f.skor! >= cut), [scored, cut])
   const dropped = useMemo(() => scored.filter((f) => f.skor! < cut), [scored, cut])
   const unread = useMemo(() => (data?.unreadable ?? []).filter((u) => search.g === 'all' || u.gender === search.g), [data, search.g])
-  const tabList = search.tab === 'lolos' ? kept : search.tab === 'tersaring' ? dropped : search.tab === 'dibuang' ? binned : active
+  const tabD = tabDecision(search.tab)
+  const tabList = search.tab === 'lolos' ? kept : search.tab === 'tersaring' ? dropped : tabD ? byDecision.get(tabD) ?? [] : active
   const shown = useMemo(() => (build ? faces : search.urut === 'atas' ? tabList
     : [...tabList].sort((a, b) => (a.skor ?? 999) - (b.skor ?? 999))), [build, faces, tabList, search.urut])
   const current = data?.tastes?.find((t) => t.key === data.taste)
@@ -189,7 +215,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     a.click()
   }
   const base = `${search.source ?? 'semua'}${g}${search.tag ? `-${search.tag.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''}`
-  const rows = (): ExportRow[] => faces.map((f) => ({ f, status: isOut(f) ? 'Dibuang' : f.skor == null ? 'Belum ada skor' : f.skor >= cut ? 'Lolos' : 'Tersaring', tags: tags.get(f.id) ?? [] }))
+  const rows = (): ExportRow[] => faces.map((f) => ({ f, status: decisionOf(tags.get(f.id)) ? decisionLabel(decisionOf(tags.get(f.id))!) : f.skor == null ? 'Belum ada skor' : f.skor >= cut ? 'Lolos' : 'Tersaring', tags: tags.get(f.id) ?? [] }))
   async function downloadExcel() {
     const { default: writeXlsxFile } = await import('write-excel-file/browser')
     const bold = (v: string) => ({ value: v, fontWeight: 'bold' as const })
@@ -198,6 +224,22 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     if (unread.length) sheets.push({ data: [['No. pelamar', 'Nama', 'Baris form', 'Gender', 'Alasan'].map(bold), ...unread.map((u) => [u.id, u.name ?? null, u.row, u.gender ? GENDER[u.gender] : null, reasonName(u.reason)])], sheet: 'Foto tidak terbaca', stickyRowsCount: 1, columns: [12, 28, 10, 8, 26].map((width) => ({ width })) })
     await writeXlsxFile(sheets as never).toFile(`pelamar-${base}-batas${cut}.xlsx`)
   }
+  // Report: a summary of decisions by gender, then one sheet per decision (whole source, every gender).
+  async function downloadReport() {
+    const { default: writeXlsxFile } = await import('write-excel-file/browser')
+    const bold = (v: string) => ({ value: v, fontWeight: 'bold' as const })
+    const all = data?.faces ?? []
+    const count = (d: string | null, gd?: 'm' | 'f') => all.filter((f) => decisionOf(tags.get(f.id)) === d && (!gd || f.gender === gd)).length
+    const summary = [['Keputusan', 'Cowok', 'Cewek', 'Total'].map(bold),
+      ...[...DECISIONS, null].map((d) => [d ? decisionLabel(d) : 'Belum diputuskan', count(d, 'm'), count(d, 'f'), count(d)]),
+      [bold('Total'), all.filter((f) => f.gender === 'm').length, all.filter((f) => f.gender === 'f').length, all.length]]
+    const sheets: unknown[] = [{ data: [[bold(`Laporan casting · ${sourceName(search.source ?? '')}`)], [new Date().toLocaleString('id-ID')], [], ...summary], sheet: 'Ringkasan', columns: [26, 10, 10, 10].map((width) => ({ width })) }]
+    for (const d of DECISIONS) {
+      const list = all.filter((f) => decisionOf(tags.get(f.id)) === d).sort((a, b) => (b.skor ?? -1) - (a.skor ?? -1))
+      sheets.push({ data: [EXPORT_HEAD.map(bold), ...list.map((f) => exportCells({ f, status: decisionLabel(d), tags: tags.get(f.id) ?? [] }))], sheet: decisionLabel(d), stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 24, 7, 14, 28].map((width) => ({ width })) })
+    }
+    await writeXlsxFile(sheets as never).toFile(`laporan-casting-${search.source ?? 'semua'}.xlsx`)
+  }
   const downloadCsv = () => save(exportCsv(rows()), `pelamar-${base}-batas${cut}.csv`)
   const download = () => save(toCsv(kept), `lolos-${search.source ?? 'semua'}${g}${data?.taste ? `-taste-${data.taste.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''}-batas${cut}.csv`)
 
@@ -205,7 +247,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   return (
     <div className="app">
       <header className="top">
-        <div className="brand">Sinemart <span>Casting</span></div>
+        <div className="brand"><span>Casting</span></div>
         <button className="ghost" onClick={onLogout}>Keluar</button>
       </header>
 
@@ -266,7 +308,8 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               <div><b>{active.length}</b><span>Total</span></div>
             </div>
             {active.length > scored.length && <p className="muted small">{active.length - scored.length} belum ada skor.</p>}
-            {binned.length > 0 && search.tag !== REJECT && <p className="muted small">{binned.length} dibuang (tidak dihitung).</p>}
+            {nDecided > 0 && !(search.tag && DECISIONS.includes(search.tag)) && <p className="muted small">{nDecided} sudah diputuskan (tidak dihitung di sini).</p>}
+            <button className="primary wide report" disabled={!data?.faces.length} onClick={downloadReport}>Unduh laporan keputusan</button>
             <button className="primary wide" disabled={!faces.length} onClick={downloadExcel}>Unduh Excel ({faces.length} orang + status)</button>
             <div className="presets dl">
               <span className="muted">Atau</span>
@@ -293,7 +336,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               {!build && <input className="search" type="search" placeholder="Cari nama atau nomor pelamar…" defaultValue={search.q ?? ''}
                 onChange={(e) => set({ q: e.target.value.trim() || undefined })} />}
               {!build && <nav className="tabs">
-                {([['lolos', `Lolos · ${kept.length}`], ['tersaring', `Tersaring · ${dropped.length}`], ['semua', `Semua · ${active.length}`], ['dibuang', `Dibuang · ${binned.length}`], ...(unread.length ? [['tidak-terbaca', `Foto tidak terbaca · ${unread.length}`] as const] : [])] as const).map(([t, label]) => (
+                {([['lolos', `Lolos · ${kept.length}`], ['tersaring', `Tersaring · ${dropped.length}`], ['semua', `Belum diputuskan · ${active.length}`], ...DTABS.map(([k, d]) => [k, `${decisionLabel(d)} · ${byDecision.get(d)?.length ?? 0}`] as const), ...(unread.length ? [['tidak-terbaca', `Foto tidak terbaca · ${unread.length}`] as const] : [])] as const).map(([t, label]) => (
                   <button key={t} aria-pressed={search.tab === t} onClick={() => set({ tab: t })}>{label}</button>
                 ))}
               </nav>}
@@ -304,15 +347,18 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               {!build && (
                 <div className="sortrow">
                   <button className="chip" onClick={() => set({ urut: search.urut === 'atas' ? 'bawah' : 'atas' })}>Urut: {search.urut === 'atas' ? 'skor tertinggi dulu' : 'skor terendah dulu'} ⇅</button>
-                  <span className="muted small">{search.tab === 'dibuang' ? 'Ketuk ↺ untuk mengembalikan.' : 'Ketuk ✕ untuk membuang. Centang beberapa untuk buang sekaligus.'}</span>
+                  <span className="muted small">{tabD ? 'Ketuk ↺ untuk mengembalikan ke daftar.' : 'Ketuk ✕ untuk membuang. Buka foto untuk Shortlist / Panggil casting / Ragu. Centang beberapa untuk sekaligus.'}</span>
                 </div>
               )}
               {!build && picked.size > 0 && (
                 <div className="selbar">
                   <b>{picked.size} dipilih</b>
-                  {search.tab === 'dibuang'
-                    ? <button className="go keep" onClick={() => reject([...picked], false)}>↺ Kembalikan {picked.size} orang</button>
-                    : <button className="go" onClick={() => reject([...picked], true)}>✕ Buang {picked.size} orang</button>}
+                  {tabD
+                    ? <button className="go keep" onClick={() => decide([...picked], null)}>↺ Kembalikan {picked.size} orang</button>
+                    : <>
+                      {DECISIONS.filter((d) => d !== REJECT).map((d) => <button key={d} className="chip" onClick={() => decide([...picked], d)}>{d}</button>)}
+                      <button className="go" onClick={() => decide([...picked], REJECT)}>✕ Buang {picked.size} orang</button>
+                    </>}
                   <button className="ghost" onClick={() => setPicked(new Set(shown.map((f) => f.id)))}>Pilih semua ({shown.length})</button>
                   <button className="ghost" onClick={() => setPicked(new Set())}>Batal pilih</button>
                 </div>
@@ -320,8 +366,8 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               <div className={`grid${loading ? ' dim' : ''}`}>
                 {shown.map((f) => (
                   <Tile key={f.id} f={f} tags={tags.get(f.id)} img={img} out={f.skor == null || f.skor < cut} onOpen={build ? mark : setOpen} showOut={search.tab === 'semua' && !build} mark={build ? marks.get(f.id) : undefined}
-                    binned={search.tab === 'dibuang'} picked={picked.has(f.id)}
-                    onReject={build ? undefined : () => reject([f.id], search.tab !== 'dibuang')}
+                    binned={!!tabD} picked={picked.has(f.id)}
+                    onReject={build ? undefined : () => decide([f.id], tabD ? null : REJECT)}
                     onPick={build ? undefined : () => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })} />
                 ))}
                 {!shown.length && <p className="muted">Tidak ada pelamar di sini.</p>}
@@ -333,12 +379,12 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
         </main>
       </div>
 
-      {open && <Viewer list={shown.includes(open) ? shown : scored} face={open} cut={cut} img={img} tags={tags.get(open.id) ?? []} allTags={tagCounts.map(([t]) => t)} onTag={(t) => toggleTag(open, t)} onClose={() => setOpen(null)} onMove={setOpen}
-        onReject={(f) => reject([f.id], !isOut(f))} />}
+      {open && <Viewer list={shown.includes(open) ? shown : scored} face={open} cut={cut} img={img} tags={tags.get(open.id) ?? []} allTags={tagCounts.map(([t]) => t).filter((t) => !DECISIONS.includes(t))} onTag={(t) => toggleTag(open, t)} onClose={() => setOpen(null)} onMove={setOpen}
+        onDecide={(f, d) => decide([f.id], d)} />}
       {undo && (
         <div className="toast">
-          <span>{undo.ids.length === 1 ? `#${undo.ids[0]}` : `${undo.ids.length} orang`} {undo.on ? 'dibuang' : 'dikembalikan'}</span>
-          <button onClick={() => { reject(undo.ids, !undo.on, false); setUndo(null) }}>Urungkan</button>
+          <span>{undo.prev.length === 1 ? `#${undo.prev[0][0]}` : `${undo.prev.length} orang`} {undo.d ? `→ ${decisionLabel(undo.d)}` : 'dikembalikan ke daftar'}</span>
+          <button onClick={undoLast}>Urungkan</button>
         </div>
       )}
     </div>
@@ -427,14 +473,16 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark, binned, picked, onReje
   )
 }
 
-function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove, onReject }: { list: Face[]; face: Face; cut: number; img: ImgFn; tags: string[]; allTags: string[]; onTag: (t: string) => void; onClose: () => void; onMove: (f: Face) => void; onReject: (f: Face) => void }) {
+function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove, onDecide }: { list: Face[]; face: Face; cut: number; img: ImgFn; tags: string[]; allTags: string[]; onTag: (t: string) => void; onClose: () => void; onMove: (f: Face) => void; onDecide: (f: Face, d: string | null) => void }) {
   const [typed, setTyped] = useState('')
   const [n, setN] = useState(-1) // -1 = face crop, 0.. = whole photos
   useEffect(() => setN(-1), [face])
   const i = list.indexOf(face)
   const go = useCallback((d: number) => { const j = i + d; if (j >= 0 && j < list.length) onMove(list[j]) }, [i, list, onMove])
-  // Buang (or bring back) and go straight to the next person.
-  const drop = useCallback(() => { const next = list[i + 1] ?? list[i - 1]; onReject(face); if (next && next !== face) onMove(next); else onClose() }, [i, list, face, onReject, onMove, onClose])
+  // Decide (tapping the current decision again clears it) and go straight to the next person.
+  const dec = decisionOf(tags)
+  const decideNext = useCallback((d: string | null) => { const next = list[i + 1] ?? list[i - 1]; onDecide(face, d); if (next && next !== face) onMove(next); else onClose() }, [i, list, face, onDecide, onMove, onClose])
+  const drop = useCallback(() => decideNext(dec === REJECT ? null : REJECT), [decideNext, dec])
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.target instanceof HTMLInputElement) return; if (e.key === 'Escape') onClose(); if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); if (e.key === 'x' || e.key === 'X') drop() }
     window.addEventListener('keydown', k)
@@ -469,15 +517,21 @@ function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove, o
             <div className="muted small">#{face.id}{row ? ` · baris ${row} di form` : ''} · {face.gender ? GENDER[face.gender] : '–'} · {sourceName(face.source)}</div>
           </div>
         </div>
+        <div className="decide">
+          {DECISIONS.map((d) => (
+            <button key={d} className={`chip dchip${d === REJECT ? ' rejd' : ''}`} aria-pressed={dec === d} onClick={() => decideNext(dec === d ? null : d)}>
+              {dec === d ? '✓ ' : ''}{d === REJECT ? '✕ Buang' : d}{d === REJECT && <kbd>X</kbd>}
+            </button>
+          ))}
+        </div>
         <div className="tagbox">
-          {[...new Set([...allTags, ...tags])].map((t) => (
+          {[...new Set([...allTags, ...tags.filter((t) => !DECISIONS.includes(t))])].map((t) => (
             <button key={t} className="chip tagchip" aria-pressed={tags.includes(t)} onClick={() => onTag(t)}>{tags.includes(t) ? '✓ ' : '+ '}{t}</button>
           ))}
           <form onSubmit={(e) => { e.preventDefault(); const t = typed.trim(); if (t) { if (!tags.includes(t)) onTag(t); setTyped('') } }}>
             <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Tag lain…" maxLength={30} />
           </form>
         </div>
-        <button className={`dropbtn${tags.includes(REJECT) ? ' back' : ''}`} onClick={drop}>{tags.includes(REJECT) ? '↺ Kembalikan' : '✕ Buang, lanjut'} <kbd>X</kbd></button>
         <div className="nav">
           <button className="chip" disabled={i <= 0} onClick={() => go(-1)}>‹ Sebelumnya</button>
           <span className="muted small">{i + 1} / {list.length}</span>
