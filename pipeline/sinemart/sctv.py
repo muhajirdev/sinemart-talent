@@ -204,9 +204,18 @@ def video(cell: str) -> str:
     return f"https://drive.google.com/file/d/{m[1]}/view" if m else ""
 
 
+def age(cell: str) -> str:
+    """The form's free-text "Umur" ("20", "17 tahun", "20thn", "16-17") as a whole number, or ""."""
+    m = re.search(r"\d+", cell)
+    n = int(m[0]) if m else 0
+    if 1950 <= n <= 2020:  # a birth year
+        n = 2026 - n
+    return str(n) if 10 <= n <= 70 else ""
+
+
 def write_names(header: list[str], rows: list[list[str]]) -> bool:
     """Names for the casting page (R2 casting/names/<TAG>.json: id -> [full
-    name, nickname, instagram, tiktok, intro video link], whitespace collapsed, 80 chars max).
+    name, nickname, instagram, tiktok, intro video link, age], whitespace collapsed, 80 chars max).
     Names and public social handles only: phones and emails never leave the
     sheet. 2026-11-25: Muajir asked for names; 2026-12-08 for IG/TikTok and the
     intro video (the form's own upload link, opens in Drive)."""
@@ -216,13 +225,15 @@ def write_names(header: list[str], rows: list[list[str]]) -> bool:
     ig_user, ig_link = find("nama pengguna (username) instagram"), find("tautan profil instagram")
     tt_user, tt_link = find("nama pengguna (username) tiktok"), find("tautan profil tiktok")
     vid = next((i for i, h in enumerate(low) if "video perkenalan" in h), None)
+    umur = next((i for i, h in enumerate(low) if h.strip() == "umur"), None)  # 2026-12-09 Muajir: age range filter
     cell = lambda r, i: r[i] if i < len(r) else ""  # noqa: E731
     clean = lambda r, i: " ".join(cell(r, i).split())[:80]  # noqa: E731
     names = {
         str(ID_BASE + n): [clean(r, full), clean(r, nick),
                            social(cell(r, ig_link), cell(r, ig_user), "instagram"),
                            social(cell(r, tt_link), cell(r, tt_user), "tiktok"),
-                           video(cell(r, vid) if vid is not None else "")]
+                           video(cell(r, vid) if vid is not None else ""),
+                           age(cell(r, umur)) if umur is not None else ""]
         for n, r in enumerate(rows)
     }
     return r2_put(f"casting/names/{TAG}.json", data=json.dumps(names, ensure_ascii=False).encode(), ctype="application/json")

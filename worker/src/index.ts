@@ -676,9 +676,28 @@ async function casting(env: Env, source: string | null, taste: string | null = n
   const names = nraw ? ((await nraw.json()) as Record<string, string[]>) : {};
   const named = <T extends { id: number }>(x: T) => {
     const n = names[x.id];
-    return { ...x, name: n?.[0] || null, nick: n?.[1] || null, ig: n?.[2] || null, tt: n?.[3] || null, video: n?.[4] || null };
+    return { ...x, name: n?.[0] || null, nick: n?.[1] || null, ig: n?.[2] || null, tt: n?.[3] || null, video: n?.[4] || null, age: Number(n?.[5]) || null };
   };
-  return { sources, faces: out.map(named), unreadable: unreadable.map(named), tastes: list, taste, tags: await castingTags(env, source) };
+  return { sources, faces: out.map(named), unreadable: unreadable.map(named), tastes: list, taste, tags: await castingTags(env, source), views: await castingViews(env) };
+}
+
+// 2026-12-09 (Muajir: "custom view ... saved views"): named filter sets for the casting
+// page, shared by everyone on it. R2 casting/views.json = [{ name, q, by, at }], q = the page's URL query.
+type View = { name: string; q: string; by: string; at: string };
+const VIEWS_KEY = "casting/views.json";
+async function castingViews(env: Env): Promise<View[]> {
+  const raw = await env.IMAGES.get(VIEWS_KEY);
+  return raw ? ((await raw.json()) as View[]) : [];
+}
+async function saveView(req: Request, env: Env, who: Rater) {
+  const b = (await req.json().catch(() => ({}))) as { name?: string; q?: string; remove?: boolean };
+  const name = String(b.name ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if (!name) return json({ error: "Beri nama tampilan dulu." }, 400);
+  const views = (await castingViews(env)).filter((v) => v.name.toLowerCase() !== name.toLowerCase());
+  if (!b.remove) views.push({ name, q: String(b.q ?? "").slice(0, 500), by: who.name, at: new Date().toISOString() });
+  views.sort((x, y) => x.name.localeCompare(y.name));
+  await env.IMAGES.put(VIEWS_KEY, JSON.stringify(views), { httpMetadata: { contentType: "application/json" } });
+  return json({ ok: true, views });
 }
 
 // Tags per person ({id: [tag, ...]}) for one source (or all).
@@ -731,6 +750,7 @@ export default {
     }
     if (url.pathname === "/api/casting/tag" && req.method === "POST") return setCastingTag(req, env, who);
     if (url.pathname === "/api/casting/taste" && req.method === "POST") return saveTaste(req, env, who);
+    if (url.pathname === "/api/casting/view" && req.method === "POST") return saveView(req, env, who);
     if (url.pathname === "/api/casting/taste/delete" && req.method === "POST") {
       const key = String(((await req.json().catch(() => ({}))) as { key?: string }).key ?? "").replace(/^foto:/, "");
       if (!key || key !== slug(key)) return json({ error: "bad key" }, 400);

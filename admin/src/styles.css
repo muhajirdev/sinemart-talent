@@ -173,6 +173,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 4px 0 10px
 .decide kbd { font: inherit; font-size: 11px; opacity: .7; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; margin-left: 6px; }
 .report { margin-top: 8px; background: var(--fg); color: var(--bg); }
 @media (max-width: 520px) { .decide { grid-template-columns: repeat(2, 1fr); } }
+/* 2026-12-09: age range and saved views */
+.agerow, .viewrow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.agerow input { width: 72px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 15px; }
+.viewrow select { flex: 1; min-width: 0; }
+.viewrow input { flex: 1; min-width: 120px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 15px; }
+.views .viewrow:last-of-type { margin-bottom: 8px; }
 /* Instagram / TikTok icons on list tiles (links sit outside the open button) */
 .tile.soc1 .name { padding-right: 32px; }
 .tile.soc2 .name { padding-right: 56px; }
