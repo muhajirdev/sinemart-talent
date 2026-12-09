@@ -1,6 +1,6 @@
 // What /api/casting (worker/src/index.ts) sends: everyone in one source with
 // the team's score on the Lab's 0-100 scale (chance to beat an average applicant).
-export type Face = { id: number; gender: 'f' | 'm' | null; source: string; n_photos: number; skor: number | null; name?: string | null; nick?: string | null }
+export type Face = { id: number; gender: 'f' | 'm' | null; source: string; n_photos: number; skor: number | null; name?: string | null; nick?: string | null; ig?: string | null; tt?: string | null; video?: string | null }
 // People whose photo gave no usable face: listed so the admin can check them in the form by hand.
 export type Unreadable = { id: number; row: number | null; gender: 'f' | 'm' | null; reason: string; name?: string | null; nick?: string | null }
 // Full name, with the nickname when it adds something.
@@ -38,6 +38,11 @@ export const SOURCE_NAME: Record<string, string> = {
 }
 export const sourceName = (s: string) => SOURCE_NAME[s] ?? s
 
+// Instagram / TikTok from the form: a handle (no @) or, for TikTok short links, a full URL.
+export const igUrl = (h: string) => (h.startsWith('http') ? h : `https://www.instagram.com/${h}/`)
+export const ttUrl = (h: string) => (h.startsWith('http') ? h : `https://www.tiktok.com/@${h}`)
+export const handleLabel = (h: string) => (h.startsWith('http') ? 'lihat profil' : `@${h}`)
+
 // SCTV form: id = 910000 + response index, so its sheet row is id − 910000 + 2.
 export const formRow = (f: Face) => (f.source === 'sctv-mencari-bintang-2026' ? f.id - 910000 + 2 : null)
 
@@ -55,9 +60,9 @@ export const PRESET_TAGS = ['Shortlist', 'Panggil casting', 'Ragu', 'Tidak cocok
 // 2026-11-25 (Muajir: "an option to export ... as excel or csv"): everyone in the
 // view, best first, with Lolos / Tersaring at the current cutoff and their tags.
 export type ExportRow = { f: Face; status: string; tags: string[] }
-export const EXPORT_HEAD = ['No. pelamar', 'Nama', 'Panggilan', 'Baris form', 'Gender', 'Sumber', 'Skor', 'Status', 'Tag']
+export const EXPORT_HEAD = ['No. pelamar', 'Nama', 'Panggilan', 'Instagram', 'TikTok', 'Baris form', 'Gender', 'Sumber', 'Skor', 'Status', 'Tag']
 export function exportCells(r: ExportRow): (string | number | null)[] {
-  return [r.f.id, r.f.name ?? null, r.f.nick ?? null, formRow(r.f), r.f.gender ? GENDER[r.f.gender] : null, sourceName(r.f.source), r.f.skor, r.status, r.tags.join(', ') || null]
+  return [r.f.id, r.f.name ?? null, r.f.nick ?? null, r.f.ig ? igUrl(r.f.ig) : null, r.f.tt ? ttUrl(r.f.tt) : null, formRow(r.f), r.f.gender ? GENDER[r.f.gender] : null, sourceName(r.f.source), r.f.skor, r.status, r.tags.join(', ') || null]
 }
 export function exportCsv(rows: ExportRow[]) {
   const q = (v: string | number | null) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v))

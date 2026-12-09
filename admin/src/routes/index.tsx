@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { EXPORT_HEAD, GENDER, displayName, PRESET_TAGS, exportCells, exportCsv, formRow, reasonName, sourceName, toCsv, unreadableCsv, type Casting, type ExportRow, type Face, type Unreadable } from '#/lib/data'
+import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, PRESET_TAGS, exportCells, exportCsv, formRow, reasonName, sourceName, toCsv, unreadableCsv, type Casting, type ExportRow, type Face, type Unreadable } from '#/lib/data'
 
 // 2026-11-24 (Muajir): "allow the filtering or threshold ... so the admin can
 // kinda choose to filter out at what threshold", "contrast effect, at a glance
@@ -116,7 +116,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const img = (id: number, n?: number) => `/img/${id}${n == null ? '' : `/${n}`}?t=${encodeURIComponent(token)}`
   const faces = useMemo(() => (data?.faces ?? []).filter((f) => (search.g === 'all' || f.gender === search.g)
     && (!search.tag || (search.tag === '-' ? !tags.get(f.id)?.length : tags.get(f.id)?.includes(search.tag)))
-    && (!search.q || `${f.id} ${f.name ?? ''} ${f.nick ?? ''}`.toLowerCase().includes(search.q.toLowerCase()))), [data, search.g, search.tag, search.q, tags])
+    && (!search.q || `${f.id} ${f.name ?? ''} ${f.nick ?? ''} ${f.ig ?? ''} ${f.tt ?? ''}`.toLowerCase().includes(search.q.toLowerCase()))), [data, search.g, search.tag, search.q, tags])
   // Every tag in use (with counts in this gender), presets first.
   const tagCounts = useMemo(() => {
     const c = new Map<string, number>(PRESET_TAGS.map((t) => [t, 0]))
@@ -194,7 +194,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     const { default: writeXlsxFile } = await import('write-excel-file/browser')
     const bold = (v: string) => ({ value: v, fontWeight: 'bold' as const })
     const people = [EXPORT_HEAD.map(bold), ...rows().map(exportCells)]
-    const sheets = [{ data: people, sheet: 'Pelamar', stickyRowsCount: 1, columns: [12, 28, 14, 10, 8, 24, 7, 14, 28].map((width) => ({ width })) }]
+    const sheets = [{ data: people, sheet: 'Pelamar', stickyRowsCount: 1, columns: [12, 28, 14, 30, 30, 10, 8, 24, 7, 14, 28].map((width) => ({ width })) }]
     if (unread.length) sheets.push({ data: [['No. pelamar', 'Nama', 'Baris form', 'Gender', 'Alasan'].map(bold), ...unread.map((u) => [u.id, u.name ?? null, u.row, u.gender ? GENDER[u.gender] : null, reasonName(u.reason)])], sheet: 'Foto tidak terbaca', stickyRowsCount: 1, columns: [12, 28, 10, 8, 26].map((width) => ({ width })) })
     await writeXlsxFile(sheets as never).toFile(`pelamar-${base}-batas${cut}.xlsx`)
   }
@@ -458,6 +458,13 @@ function Viewer({ list, face, cut, img, tags, allTags, onTag, onClose, onMove, o
           <div className={`score ${out ? 'bad' : 'good'}`}>{face.skor == null ? '–' : Math.round(face.skor)}</div>
           <div>
             <div className="vname">{displayName(face) ?? 'Tanpa nama'}</div>
+            {(face.ig || face.tt || face.video) && (
+              <div className="socials">
+                {face.ig && <a href={igUrl(face.ig)} target="_blank" rel="noopener noreferrer">Instagram {handleLabel(face.ig)}</a>}
+                {face.tt && <a href={ttUrl(face.tt)} target="_blank" rel="noopener noreferrer">TikTok {handleLabel(face.tt)}</a>}
+                {face.video && <a href={face.video} target="_blank" rel="noopener noreferrer">Video perkenalan</a>}
+              </div>
+            )}
             <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
             <div className="muted small">#{face.id}{row ? ` · baris ${row} di form` : ''} · {face.gender ? GENDER[face.gender] : '–'} · {sourceName(face.source)}</div>
           </div>
