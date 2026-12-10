@@ -7,7 +7,7 @@ export type Unreadable = { id: number; row: number | null; gender: 'f' | 'm' | n
 export const displayName = (x: { name?: string | null; nick?: string | null }) =>
   x.name && x.name !== '-' ? x.name + (x.nick && x.nick.toLowerCase() !== x.name.toLowerCase() ? ` (${x.nick})` : '') : x.nick || null
 // tastes: raters with enough comparisons to have their own taste; taste: the one scoring this list (null = the team).
-export type Casting = { sources: { source: string; n: number }[]; faces: Face[]; unreadable?: Unreadable[]; tastes?: Taste[]; taste?: string | null; tags?: Record<number, string[]>; views?: { name: string; q: string; by: string }[] }
+export type Casting = { sources: { source: string; n: number }[]; updated?: string | null; faces: Face[]; unreadable?: Unreadable[]; tastes?: Taste[]; taste?: string | null; tags?: Record<number, string[]>; views?: { name: string; q: string; by: string }[] }
 // key = rater name, or 'foto:<slug>' for a taste built from example photos.
 export type Taste = { key: string; name: string; n: number; kind: 'rater' | 'foto'; by?: string }
 

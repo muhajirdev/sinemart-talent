@@ -704,7 +704,9 @@ async function casting(env: Env, source: string | null, taste: string | null = n
     for (const r of results) nPhotos.set(r.id, r.n);
   }
   const unreadFaces = unreadable.map((u) => ({ id: u.id, gender: u.gender, source: source!, n_photos: nPhotos.get(u.id) ?? 0, skor: null, unread: u.reason }));
-  return { sources, faces: [...out, ...unreadFaces].map(named), unreadable: unreadable.map(named), tastes: list, taste, tags: await castingTags(env, source), views: await castingViews(env) };
+  // 2026-12-10 (Muajir: "add note kapan data terakhir diperbarui"): every form refresh rewrites the names file.
+  const updated = nraw?.uploaded?.toISOString() ?? null;
+  return { sources, updated, faces: [...out, ...unreadFaces].map(named), unreadable: unreadable.map(named), tastes: list, taste, tags: await castingTags(env, source), views: await castingViews(env) };
 }
 
 // 2026-12-09 (Muajir: "custom view ... saved views"): named filter sets for the casting

@@ -444,7 +444,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               <div><b>{active.length}</b><span>Total</span></div>
             </div>
             {/* 2026-12-10 (Siska: "total peserta tidak terupdate"): the list refreshes once a morning. */}
-            {search.source?.startsWith('sctv') && <p className="muted small">Data diperbarui tiap pagi 06.47.</p>}
+            {data?.updated && <p className="muted small">Data terakhir diperbarui {new Date(data.updated).toLocaleString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })} WIB{search.source?.startsWith('sctv') ? ' · otomatis tiap pagi 06.47' : ''}</p>}
             {active.length > scored.length && <p className="muted small">{active.length - scored.length} belum ada skor.</p>}
             {nDecided > 0 && !(search.tag && DECISIONS.includes(search.tag)) && <p className="muted small">{nDecided} sudah diputuskan (tidak dihitung di sini).</p>}
             <button className="primary wide report" disabled={!data?.faces.length} onClick={downloadReport}>Unduh laporan keputusan</button>
