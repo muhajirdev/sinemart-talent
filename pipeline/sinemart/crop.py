@@ -65,6 +65,11 @@ MIN_SHARPNESS = 15.0  # Laplacian variance on the 512px crop's face region (a sh
 BRIGHTNESS = (50.0, 210.0)
 MAX_YAW = 0.30  # nose offset from the eye midpoint, in inter-ocular units
 SECOND_FACE_RATIO = 0.3  # a second face this big (by area) means a group photo
+# Looser pass only (sinemart.sctv RELAXED), 2026-12-10 (Muajir: "for multiple faces shouldn't
+# we just take one?"): most multi-face photos are collages of the same person, so take the
+# biggest face; and retry sideways / upside-down photos rotated when the upright one fails.
+TAKE_BIGGEST = False
+TRY_ROTATIONS = False
 
 
 class Detector:
@@ -177,7 +182,29 @@ def assess(faces: list[Face], crop: np.ndarray, allow_many: bool = False) -> Qua
 
 def process(img: np.ndarray, detector: Detector, segmenter: Segmenter | None = None):
     """Return (crop or None, Quality) for one BGR photo."""
+    if not TRY_ROTATIONS:
+        return process_once(img, detector, segmenter)
+    # The face must come out upright (eye line within 45 degrees of level, nose below the
+    # eyes), else the crop is sideways or upside down; try each quarter turn of the photo.
+    # A face upside down can still pass as upright with odd landmarks, so keep the
+    # quarter turn where the detector is most sure.
+    tries = []
+    for rot in (None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_180):
+        im = img if rot is None else cv2.rotate(img, rot)
+        tries.append(process_once(im, detector, segmenter, need_upright=True))
+    ok = [t for t in tries if t[1].ok]
+    return max(ok, key=lambda t: t[1].face_score) if ok else tries[0]
+
+
+def upright(face: Face) -> bool:
+    (rx, ry), (lx, ly) = face.right_eye, face.left_eye
+    return lx > rx and abs(ly - ry) < (lx - rx) and face.nose[1] > (ry + ly) / 2
+
+
+def process_once(img: np.ndarray, detector: Detector, segmenter: Segmenter | None = None, need_upright: bool = False):
     faces = detector(img)
+    if need_upright and faces and not upright(faces[0]):
+        return None, Quality(False, ["not_upright"])
     if not faces:
         return None, Quality(False, ["no_face"])
     crop = cv2.warpAffine(
@@ -185,7 +212,7 @@ def process(img: np.ndarray, detector: Detector, segmenter: Segmenter | None = N
         flags=cv2.INTER_AREA if faces[0].iod * SIDE_IOD > OUT else cv2.INTER_CUBIC,
         borderMode=cv2.BORDER_CONSTANT, borderValue=(GREY, GREY, GREY),
     )
-    q = assess(faces, crop)
+    q = assess(faces, crop, allow_many=TAKE_BIGGEST)
     if segmenter is not None:
         crop = grey_background(crop, segmenter(crop))
         q.bg = "grey"

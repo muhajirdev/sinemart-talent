@@ -374,7 +374,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
           <section className="panel">
             <label className="lab">Sumber pelamar</label>
             <Pick label="Sumber pelamar" value={search.source ?? ''} onChange={(v) => set({ source: v || undefined, cut: 0 })}
-              options={(data?.sources ?? []).map((s) => ({ value: s.source, label: `${sourceName(s.source)} · ${s.n}` }))} />
+              options={(data?.sources ?? []).map((s) => ({ value: s.source, label: `${sourceName(s.source)} · ${s.n + (s.source === search.source ? data?.unreadable?.length ?? 0 : 0)}` }))} />
             <label className="lab">Taste</label>
             <Pick label="Taste" value={search.taste ?? ''} onChange={(v) => set({ taste: v || undefined })}
               options={[{ value: '', label: 'Tim (semua penilai)' }]}

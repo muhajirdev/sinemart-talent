@@ -44,7 +44,7 @@ KEY = "m6"  # the ranker's model (clipl)
 GENDER = {"perempuan": "f", "laki - laki": "m", "laki-laki": "m"}
 # Looser gate for a second pass (2026-11-24: rescued 168 of 246; a few odd
 # shots got through, so these are tagged '<TAG>-relaxed').
-RELAXED = {"MIN_SCORE": 0.6, "MIN_IOD_PX": 18.0, "MIN_SHARPNESS": 6.0, "MAX_YAW": 0.45, "SECOND_FACE_RATIO": 0.95}
+RELAXED = {"MIN_SCORE": 0.6, "MIN_IOD_PX": 18.0, "MIN_SHARPNESS": 6.0, "MAX_YAW": 0.45, "SECOND_FACE_RATIO": 0.95, "TAKE_BIGGEST": True, "TRY_ROTATIONS": True}
 FILE_ID = re.compile(r"id=([\w-]{20,})")
 API = f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}"
 
@@ -402,6 +402,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--yunet", required=True)
     ap.add_argument("--seg")
     ap.add_argument("--dry-run", action="store_true", help="crop and score, write nothing to the app")
+    ap.add_argument("--retry-unreadable", action="store_true", help="try the unreadable list again (after a gate change)")
     ap.add_argument("--photos-only", action="store_true", help="backfill whole photos for people already in the app")
     a = ap.parse_args(argv)
     work = Path(a.work)
@@ -426,6 +427,8 @@ def main(argv: list[str] | None = None) -> None:
         return
     have = {r["id"] for r in d1(f"SELECT id FROM applicants WHERE id >= {ID_BASE} AND id < {ID_BASE + 100_000}")}
     old_unread = json.loads(r2_get(f"casting/unreadable/{TAG}.json") or b"[]")
+    if a.retry_unreadable:  # keep only those with nothing to retry (no photo, no gender)
+        old_unread = [u for u in old_unread if u["reason"] in ("no_photo", "no_gender")]
     tried = {u["id"] for u in old_unread}
     new = [i for i in range(len(rows)) if ID_BASE + i not in have and ID_BASE + i not in tried]
     print(f"{len(rows)} sign-ups, {len(have)} in the app, {len(tried)} unreadable before, {len(new)} new")
@@ -516,7 +519,7 @@ def main(argv: list[str] | None = None) -> None:
         if ok:
             people.setdefault(aid, []).append((kind, work / "photos" / f"{aid}-{kind}"))
     load_photos(people, work)
-    if unread:
+    if unread or a.retry_unreadable:
         r2_put(f"casting/unreadable/{TAG}.json", data=json.dumps(old_unread + unread).encode(), ctype="application/json")
     print(f"done: {loaded} added to the app, {len(unread)} unreadable")
 
