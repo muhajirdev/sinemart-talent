@@ -691,7 +691,20 @@ async function casting(env: Env, source: string | null, taste: string | null = n
     const n = names[x.id];
     return { ...x, name: n?.[0] || null, nick: n?.[1] || null, ig: n?.[2] || null, tt: n?.[3] || null, video: n?.[4] || null, age: Number(n?.[5]) || null, day: n?.[6] || null, vkind: n?.[7] || null, prov: n?.[8] || null, kota: n?.[9] || null, dprov: n?.[10] || null };
   };
-  return { sources, faces: out.map(named), unreadable: unreadable.map(named), tastes: list, taste, tags: await castingTags(env, source), views: await castingViews(env) };
+  // 2026-12-10 (Siska: "total peserta tidak terupdate"; Muajir: "tetap tampilin aja juga, tapi
+  // tandain aja gak terbaca"): people with no readable face are in the main list too, unscored
+  // and marked, so the total matches the form. /img/<id> shows their first whole photo, if any.
+  const ids = unreadable.map((u) => u.id);
+  const nPhotos = new Map<number, number>();
+  for (let k = 0; k < ids.length; k += 90) {
+    const part = ids.slice(k, k + 90);
+    const { results } = await env.DB.prepare(
+      `SELECT applicant_id AS id, COUNT(*) AS n FROM photos WHERE applicant_id IN (${part.map(() => "?").join(",")}) GROUP BY applicant_id`,
+    ).bind(...part).all<{ id: number; n: number }>();
+    for (const r of results) nPhotos.set(r.id, r.n);
+  }
+  const unreadFaces = unreadable.map((u) => ({ id: u.id, gender: u.gender, source: source!, n_photos: nPhotos.get(u.id) ?? 0, skor: null, unread: u.reason }));
+  return { sources, faces: [...out, ...unreadFaces].map(named), unreadable: unreadable.map(named), tastes: list, taste, tags: await castingTags(env, source), views: await castingViews(env) };
 }
 
 // 2026-12-09 (Muajir: "custom view ... saved views"): named filter sets for the casting
@@ -717,8 +730,8 @@ async function saveView(req: Request, env: Env, who: Rater) {
 async function castingTags(env: Env, source: string | null) {
   // Before the table exists (migrate.sql not run yet) the page still works, just without tags.
   const results = await env.DB.prepare(
-    `SELECT t.applicant_id AS id, t.tag FROM casting_tags t JOIN applicants a ON a.id = t.applicant_id
-     WHERE ?1 IS NULL OR a.source = ?1 ORDER BY t.at`,
+    `SELECT t.applicant_id AS id, t.tag FROM casting_tags t LEFT JOIN applicants a ON a.id = t.applicant_id
+     WHERE ?1 IS NULL OR a.source = ?1 OR a.id IS NULL ORDER BY t.at`,
   ).bind(source).all<{ id: number; tag: string }>().then((r) => r.results, () => []);
   const out: Record<number, string[]> = {};
   for (const r of results) (out[r.id] ??= []).push(r.tag);
@@ -862,8 +875,10 @@ export default {
     // /img/<id> = the person's main face crop; /img/<id>/<n> = their n-th whole photo.
     const img = url.pathname.match(/^\/img\/(\d+)(?:\/(\d+))?$/);
     if (img) {
+      // No face crop (photo not readable): fall back to their first whole photo.
       const row = img[2] === undefined
-        ? await env.DB.prepare("SELECT image_key FROM applicants WHERE id = ?1").bind(Number(img[1])).first<{ image_key: string }>()
+        ? (await env.DB.prepare("SELECT image_key FROM applicants WHERE id = ?1").bind(Number(img[1])).first<{ image_key: string }>())
+          ?? (await env.DB.prepare("SELECT image_key FROM photos WHERE applicant_id = ?1 ORDER BY n LIMIT 1").bind(Number(img[1])).first<{ image_key: string }>())
         : await env.DB.prepare("SELECT image_key FROM photos WHERE applicant_id = ?1 AND n = ?2")
             .bind(Number(img[1]), Number(img[2])).first<{ image_key: string }>();
       const obj = row ? await env.IMAGES.get(row.image_key) : null;
