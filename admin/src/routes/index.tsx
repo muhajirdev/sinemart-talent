@@ -443,6 +443,8 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               <div><b className="bad">{dropped.length}</b><span>Tersaring</span></div>
               <div><b>{active.length}</b><span>Total</span></div>
             </div>
+            {/* 2026-12-10 (Siska: "total peserta tidak terupdate"): the list refreshes once a morning. */}
+            {search.source?.startsWith('sctv') && <p className="muted small">Data diperbarui tiap pagi 06.47.</p>}
             {active.length > scored.length && <p className="muted small">{active.length - scored.length} belum ada skor.</p>}
             {nDecided > 0 && !(search.tag && DECISIONS.includes(search.tag)) && <p className="muted small">{nDecided} sudah diputuskan (tidak dihitung di sini).</p>}
             <button className="primary wide report" disabled={!data?.faces.length} onClick={downloadReport}>Unduh laporan keputusan</button>
@@ -619,7 +621,8 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark, onMark, binned, picked
   return (
     <div className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}${picked ? ' picked' : ''}${onPick ? ' can-pick' : ''}${f.ig && f.tt ? ' soc2' : f.ig || f.tt ? ' soc1' : ''}`}>
     <button className="open" onClick={() => onOpen(f)}>
-      <img src={img(f.id)} alt="" loading="lazy" />
+      <img src={img(f.id)} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
+      {f.unread && <span className="unreadbadge" title={reasonName(f.unread)}>Foto tidak terbaca</span>}
       {mark && <span className="badge">{mark === 'suka' ? 'Suka' : 'Tidak'}</span>}
       {!mark && !!tags?.length && <span className="tagbadge" title={tags.join(', ')}>{tags[0]}{tags.length > 1 ? ` +${tags.length - 1}` : ''}</span>}
       <div className="meta">

@@ -411,7 +411,9 @@ def main(argv: list[str] | None = None) -> None:
     col = columns(header)
     if a.photos_only:
         done = {r["applicant_id"] for r in d1(f"SELECT DISTINCT applicant_id FROM photos WHERE applicant_id >= {ID_BASE} AND applicant_id < {ID_BASE + 100_000}")}
-        todo = [r["id"] - ID_BASE for r in d1(f"SELECT id FROM applicants WHERE source = '{TAG}'") if r["id"] not in done]
+        # 2026-12-10: unreadable people too, so the casting list can show their photo.
+        unread_ids = [u["id"] for u in json.loads(r2_get(f"casting/unreadable/{TAG}.json") or b"[]")]
+        todo = [i - ID_BASE for i in [r["id"] for r in d1(f"SELECT id FROM applicants WHERE source = '{TAG}'")] + unread_ids if i not in done]
         jobs = [(ID_BASE + i, kind, fid) for i in todo if i < len(rows) for kind in ("close", "body") if (fid := first_id(rows[i], col[kind]))]
         print(f"{len(todo)} people without whole photos, {len(jobs)} photos to fetch")
         with cf.ThreadPoolExecutor(12) as ex:
@@ -505,14 +507,15 @@ def main(argv: list[str] | None = None) -> None:
         for k in range(0, len(lines), 15):
             d1("\n".join(lines[k:k + 15]))
         loaded = len(ids)
-        people: dict[int, list[tuple[str, Path]]] = {}
-        for (aid, kind, _), ok in got:
-            if ok and aid in stage:
-                people.setdefault(aid, []).append((kind, work / "photos" / f"{aid}-{kind}"))
-        load_photos(people, work)
     elif a.dry_run:
         print(f"dry run: {len(unread)} unreadable; nothing written")
         return
+    # Whole photos for the casting viewer; unreadable people too (2026-12-10): the list shows them.
+    people: dict[int, list[tuple[str, Path]]] = {}
+    for (aid, kind, _), ok in got:
+        if ok:
+            people.setdefault(aid, []).append((kind, work / "photos" / f"{aid}-{kind}"))
+    load_photos(people, work)
     if unread:
         r2_put(f"casting/unreadable/{TAG}.json", data=json.dumps(old_unread + unread).encode(), ctype="application/json")
     print(f"done: {loaded} added to the app, {len(unread)} unreadable")

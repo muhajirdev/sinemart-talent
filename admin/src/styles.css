@@ -166,6 +166,7 @@ kbd, .actions kbd, .decide kbd, .dropbtn kbd { font: 500 11px/16px var(--mono); 
 .tile.picked .pick { background: var(--fg); border-color: var(--fg); }
 .tagbadge { position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px); padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; background: var(--fg); color: var(--bg); font-size: 11px; line-height: 20px; font-weight: 500; }
 .tile.can-pick .tagbadge { left: 36px; max-width: calc(100% - 80px); }
+.unreadbadge { position: absolute; top: 34px; left: 8px; padding: 0 6px; border-radius: 4px; background: #b45309; color: #fff; font-size: 11px; line-height: 20px; font-weight: 500; white-space: nowrap; }
 .tile .badge { position: absolute; top: 8px; left: 8px; padding: 0 8px; border-radius: 4px; font-size: 12px; line-height: 20px; font-weight: 500; color: #fff; }
 .tile.mark-suka img { outline: 2px solid var(--good); outline-offset: 2px; }
 .tile.mark-suka .badge { background: var(--good); }
