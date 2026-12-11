@@ -8,3 +8,5 @@ transformers>=4.56
 mediapipe>=0.10.14
 # tests
 pytest>=8
+# Instagram check (sinemart.igcheck) only
+# insightface>=0.7
