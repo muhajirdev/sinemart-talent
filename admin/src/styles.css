@@ -325,3 +325,11 @@ kbd, .actions kbd, .decide kbd, .dropbtn kbd { font: 500 11px/16px var(--mono); 
 @keyframes spin { to { transform: rotate(360deg); } }
 .ig-grid a, .ig-form img { background: linear-gradient(90deg, var(--raised) 25%, var(--line2) 50%, var(--raised) 75%) 0 0 / 200% 100%; animation: shimmer 1.2s linear infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
+/* Casting pipeline summary (click a stage = its tab) */
+.pipe { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin: 0 0 12px; }
+.pipe button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px; border: 1px solid var(--line2); border-radius: var(--r-lg); background: var(--panel); font-size: 12px; color: var(--muted); cursor: pointer; }
+.pipe button b { font-size: 18px; font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+.pipe button[aria-current] { border-color: var(--fg); color: var(--fg); background: var(--raised); }
+.pipe .arr { align-self: center; opacity: .4; }
+.pipe .side { display: flex; gap: 6px; margin-left: auto; }
+.pipe .side button { opacity: .85; }

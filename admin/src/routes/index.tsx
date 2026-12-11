@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
 import { Pick, Range, Seg, TabBar } from '#/lib/ui'
@@ -482,6 +482,19 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                   <Strip title="Paling atas" tone="good" faces={scored.slice(0, n)} img={img} onOpen={setOpen} />
                   <Strip title="Paling bawah" tone="bad" faces={scored.slice(-n).reverse()} img={img} onOpen={setOpen} />
                 </section>
+              )}
+              {/* 2026-12-11 (Muajir: "pipeline visualizations as summary"): where everyone is right now, click a stage = its tab. */}
+              {!build && (
+                <nav className="pipe" aria-label="Alur casting">
+                  {([['semua', 'Belum diputuskan', active.length], ['shortlist', 'Shortlist', byDecision.get('Shortlist')?.length ?? 0], ['panggil', 'Panggil casting', byDecision.get(CALL)?.length ?? 0], ['lolos-vc', 'Lolos VC', byDecision.get(VC[0])?.length ?? 0]] as const).map(([t, l, c], k) => (
+                    <Fragment key={t}>{k > 0 && <span className="arr">→</span>}<button aria-current={search.tab === t ? 'true' : undefined} onClick={() => set({ tab: t })}><b>{c}</b>{l}</button></Fragment>
+                  ))}
+                  <span className="side">
+                    {([['gagal-vc', 'Tidak lolos VC', byDecision.get(VC[1])?.length ?? 0], ['ragu', 'Ragu', byDecision.get('Ragu')?.length ?? 0], ['dibuang', 'Dibuang', byDecision.get(REJECT)?.length ?? 0]] as const).map(([t, l, c]) => (
+                      <button key={t} aria-current={search.tab === t ? 'true' : undefined} onClick={() => set({ tab: t })}><b>{c}</b>{l}</button>
+                    ))}
+                  </span>
+                </nav>
               )}
               {!build && <input className="search" type="search" placeholder="Cari nama, panggilan, IG/TikTok atau nomor…" defaultValue={search.q ?? ''}
                 onChange={(e) => set({ q: e.target.value.trim() || undefined })} />}
