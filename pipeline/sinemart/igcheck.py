@@ -32,11 +32,21 @@ from pathlib import Path
 
 import numpy as np
 
-from .sctv import TAG, r2_get, r2_put
+from .sctv import TAG, r2_get as _r2_get, r2_put
 
 ACTOR = "apify~instagram-profile-scraper"
 POSTS = 9
 SIZE = 640
+
+
+def r2_get(key: str) -> bytes:
+    """r2_get, waiting out the API's throttle (code 971) instead of reading the error as the file."""
+    for t in range(8):
+        b = _r2_get(key)
+        if not (b.startswith(b'{"success":false') and b'"code":971' in b):
+            return b
+        time.sleep(10 * (t + 1))
+    return b
 
 
 def _apify(path: str, body: dict | None = None):
@@ -83,6 +93,8 @@ def main() -> None:
 
     a.work.mkdir(parents=True, exist_ok=True)
     names = json.loads(r2_get(f"casting/names/{TAG}.json"))
+    if "success" in names:  # an R2 API error, not the file
+        raise SystemExit(f"names file: {names}")
     done = json.loads(r2_get(f"casting/ig/{TAG}.json") or b"{}")
     if not isinstance(done, dict) or "success" in done:  # R2 answers a JSON error when the file isn't there yet
         done = {}
@@ -92,14 +104,20 @@ def main() -> None:
     print(f"{len(ids)} applicants to check since {a.since}", flush=True)
     if not ids:
         return
-    prof = scrape(sorted({todo[i] for i in ids}))
+    # Profiles are cached in WORK so a crash after the paid step never pays twice.
+    cache = a.work / "profiles.json"
+    prof = json.loads(cache.read_text()) if cache.exists() else {}
+    need = sorted({todo[i] for i in ids} - prof.keys())
+    if need:
+        prof.update(scrape(need))
+        cache.write_text(json.dumps(prof))
 
-    fa = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"])
+    fa = FaceAnalysis(name="buffalo_l", providers=["CPUExecutionProvider"], allowed_modules=["detection", "recognition"])
     fa.prepare(ctx_id=-1, det_size=(640, 640))
 
-    def faces(im):
+    def faces(im, rotate=False):  # only form photos come in sideways; posts are upright (and rotating triples the time)
         f = fa.get(im)
-        for r in (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE):
+        for r in (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE) if rotate else ():
             if f:
                 break
             f = fa.get(cv2.rotate(im, r))
@@ -111,7 +129,7 @@ def main() -> None:
     def form_face(i: int):
         for key in (f"photos/{i}-close.jpg", f"crops/{i}-close.jpg", f"photos/{i}-body.jpg", f"crops/{i}-body.jpg"):
             im = decode(r2_get(key))
-            if im is not None and (f := faces(im)):
+            if im is not None and (f := faces(im, rotate=True)):
                 return max(f, key=lambda x: (x.bbox[2] - x.bbox[0]) * (x.bbox[3] - x.bbox[1])).normed_embedding
         return None
 
@@ -122,36 +140,43 @@ def main() -> None:
         if it.get("private"):
             return i, "private", []
         urls = [p.get("displayUrl") for p in (it.get("latestPosts") or [])[:POSTS] if p.get("displayUrl")]
-        with cf.ThreadPoolExecutor(8) as ex:
+        with cf.ThreadPoolExecutor(4) as ex:
             ims = [decode(b) for b in ex.map(_get, urls)]
         return i, "ok", [im for im in ims if im is not None]
 
     out: dict[str, list] = {}
-    uploads: list[tuple[str, bytes]] = []
-    with cf.ThreadPoolExecutor(6) as ex:
-        for n, (i, status, ims) in enumerate(ex.map(fetch, ids), 1):
-            if status != "ok":
-                out[str(i)] = [status, None, []]
-                continue
-            if not ims:
-                out[str(i)] = ["empty", None, []]
-                continue
-            e = form_face(i)
-            per = []
-            for k, im in enumerate(ims):
-                s = [float(np.dot(e, f.normed_embedding)) for f in faces(im)] if e is not None else []
-                per.append(round(max(s), 3) if s else None)
-                h, w = im.shape[:2]
-                sc = SIZE / max(h, w)
-                small = cv2.resize(im, (int(w * sc), int(h * sc)), interpolation=cv2.INTER_AREA) if sc < 1 else im
-                uploads.append((f"casting/ig/img/{i}-{k}.jpg", cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 82])[1].tobytes()))
-            got = [p for p in per if p is not None]
-            out[str(i)] = ["ok" if got else "noface", max(got) if got else None, per]
-            if n % 50 == 0:
-                print(f"faces {n}/{len(ids)}", flush=True)
+    # Photos upload as they're made, and people are fetched a few at a time (2026-12-11: holding
+    # every photo in memory for ~670 people got the run killed).
+    up = cf.ThreadPoolExecutor(8)
+    uploads = []
+    def batches():  # Executor.map submits everything at once, so feed it 12 people at a time
+        with cf.ThreadPoolExecutor(3) as ex:
+            for k in range(0, len(ids), 12):
+                yield from ex.map(fetch, ids[k:k + 12])
 
-    with cf.ThreadPoolExecutor(8) as ex:
-        ok = sum(ex.map(lambda u: r2_put(u[0], data=u[1]), uploads))
+    for n, (i, status, ims) in enumerate(batches(), 1):
+        if status != "ok":
+            out[str(i)] = [status, None, []]
+            continue
+        if not ims:
+            out[str(i)] = ["empty", None, []]
+            continue
+        e = form_face(i)
+        per = []
+        for k, im in enumerate(ims):
+            s = [float(np.dot(e, f.normed_embedding)) for f in faces(im)] if e is not None else []
+            per.append(round(max(s), 3) if s else None)
+            h, w = im.shape[:2]
+            sc = SIZE / max(h, w)
+            small = cv2.resize(im, (int(w * sc), int(h * sc)), interpolation=cv2.INTER_AREA) if sc < 1 else im
+            uploads.append(up.submit(r2_put, f"casting/ig/img/{i}-{k}.jpg", data=cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 82])[1].tobytes()))
+        got = [p for p in per if p is not None]
+        out[str(i)] = ["ok" if got else "noface", max(got) if got else None, per]
+        if n % 50 == 0:
+            print(f"faces {n}/{len(ids)}", flush=True)
+
+    up.shutdown()
+    ok = sum(u.result() for u in uploads)
     print(f"uploaded {ok}/{len(uploads)} photos", flush=True)
     # Re-read before writing so a parallel run isn't lost, then merge.
     cur = json.loads(r2_get(f"casting/ig/{TAG}.json") or b"{}")
