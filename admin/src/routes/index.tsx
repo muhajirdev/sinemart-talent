@@ -283,6 +283,11 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const dropped = useMemo(() => scored.filter((f) => f.skor! < cut), [scored, cut])
   const unread = useMemo(() => (data?.unreadable ?? []).filter((u) => search.g === 'all' || u.gender === search.g), [data, search.g])
   const tabD = tabDecision(search.tab)
+  // 2026-12-11 (Muajir: "masa harus klik ... dulu", make it simple): the next step's buttons sit right on each tile,
+  // so calling and recording the VC result needs no viewer. Open lists → Panggil casting; Panggil casting → VC result.
+  const quick = (f: Face): [string, () => void][] | undefined =>
+    tabD === CALL ? VC.map((d, k) => [k ? '✕ Tidak' : '✓ Lolos', () => decide([f.id], d)] as [string, () => void])
+      : !tabD || tabD === 'Shortlist' ? [[CALL, () => decide([f.id], CALL)]] : undefined
   const tabList = search.tab === 'lolos' ? kept : search.tab === 'tersaring' ? dropped : tabD ? byDecision.get(tabD) ?? [] : active
   const shown = useMemo(() => (build ? faces : search.urut === 'atas' ? tabList
     : [...tabList].sort((a, b) => (a.skor ?? 999) - (b.skor ?? 999))), [build, faces, tabList, search.urut])
@@ -549,6 +554,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                 {shown.map((f) => (
                   <Tile key={f.id} f={f} tags={tags.get(f.id)} img={img} out={f.skor == null || f.skor < cut} onOpen={setOpen} onMark={build ? (v) => markAs(f, v) : undefined} showOut={search.tab === 'semua' && !build} mark={build ? marks.get(f.id) : undefined}
                     binned={!!tabD} picked={picked.has(f.id)}
+                    actions={build ? undefined : quick(f)}
                     onReject={build ? undefined : () => decide([f.id], tabD ? undoOf(tabD) : REJECT)}
                     onPick={build ? undefined : () => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })} />
                 ))}
@@ -644,9 +650,9 @@ function Strip({ title, tone, faces, img, onOpen }: { title: string; tone: 'good
   )
 }
 
-function Tile({ f, tags, img, out, showOut, onOpen, mark, onMark, binned, picked, onReject, onPick }: { f: Face; tags?: string[]; img: ImgFn; out: boolean; showOut: boolean; onOpen: (f: Face) => void; mark?: 'suka' | 'tidak'; onMark?: (v: 'suka' | 'tidak') => void; binned?: boolean; picked?: boolean; onReject?: () => void; onPick?: () => void }) {
+function Tile({ f, tags, img, out, showOut, onOpen, mark, onMark, binned, picked, onReject, onPick, actions }: { actions?: [string, () => void][]; f: Face; tags?: string[]; img: ImgFn; out: boolean; showOut: boolean; onOpen: (f: Face) => void; mark?: 'suka' | 'tidak'; onMark?: (v: 'suka' | 'tidak') => void; binned?: boolean; picked?: boolean; onReject?: () => void; onPick?: () => void }) {
   return (
-    <div className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}${picked ? ' picked' : ''}${onPick ? ' can-pick' : ''}${f.ig && f.tt ? ' soc2' : f.ig || f.tt ? ' soc1' : ''}`}>
+    <div className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}${picked ? ' picked' : ''}${onPick ? ' can-pick' : ''}${f.ig && f.tt ? ' soc2' : f.ig || f.tt ? ' soc1' : ''}${actions?.length ? ' acts' : ''}`}>
     <button className="open" onClick={() => onOpen(f)}>
       <img src={img(f.id)} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
       {f.unread && <span className="unreadbadge" title={reasonName(f.unread)}>Foto tidak terbaca</span>}
@@ -667,6 +673,7 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark, onMark, binned, picked
         <button className="tidak" aria-pressed={mark === 'tidak'} onClick={() => onMark('tidak')}>Tidak</button>
       </span>
     )}
+    {!!actions?.length && <span className="tacts">{actions.map(([l, fn]) => <button key={l} onClick={fn}>{l}</button>)}</span>}
     {onPick && <button className="pick" aria-pressed={!!picked} aria-label="Pilih" onClick={onPick}>{picked ? '✓' : ''}</button>}
     {onReject && <button className={`rej${binned ? ' back' : ''}`} aria-label={binned ? 'Kembalikan' : 'Buang'} title={binned ? 'Kembalikan' : 'Buang (Tidak cocok)'} onClick={onReject}>{binned ? '↺' : '✕'}</button>}
     </div>

@@ -333,3 +333,8 @@ kbd, .actions kbd, .decide kbd, .dropbtn kbd { font: 500 11px/16px var(--mono); 
 .pipe .arr { align-self: center; opacity: .4; }
 .pipe .side { display: flex; gap: 6px; margin-left: auto; }
 .pipe .side button { opacity: .85; }
+/* Next-step buttons right on a tile (Panggil casting; in that tab: Lolos VC / Tidak lolos VC) */
+.tile .tacts { display: flex; gap: 4px; margin-top: 6px; }
+.tile .tacts button { flex: 1; padding: 5px 6px; font-size: 12px; line-height: 16px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--panel); color: var(--fg); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .tacts button:hover { background: var(--fg); color: var(--panel); border-color: var(--fg); }
+.tile.acts .soc { bottom: 32px; }
