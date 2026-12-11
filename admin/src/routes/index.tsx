@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
 import { Pick, Range, Seg, TabBar } from '#/lib/ui'
-import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, PRESET_TAGS, exportCells, exportCsv, formRow, reasonName, sourceName, toCsv, unreadableCsv, type Casting, type ExportRow, type Face, type Unreadable } from '#/lib/data'
+import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, IG_LOW, IG_STATUS, igFlag, PRESET_TAGS, exportCells, exportCsv, formRow, reasonName, sourceName, toCsv, unreadableCsv, type Casting, type ExportRow, type Face, type Unreadable } from '#/lib/data'
 
 // 2026-11-24 (Muajir): "allow the filtering or threshold ... so the admin can
 // kinda choose to filter out at what threshold", "contrast effect, at a glance
@@ -623,6 +623,7 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark, onMark, binned, picked
     <button className="open" onClick={() => onOpen(f)}>
       <img src={img(f.id)} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
       {f.unread && <span className="unreadbadge" title={reasonName(f.unread)}>Foto tidak terbaca</span>}
+      {igFlag(f) && <span className="igbadge" title="Wajah di Instagram tidak mirip foto form">Cek IG</span>}
       {mark && <span className="badge">{mark === 'suka' ? 'Suka' : 'Tidak'}</span>}
       {!mark && !!tags?.length && <span className="tagbadge" title={tags.join(', ')}>{tags[0]}{tags.length > 1 ? ` +${tags.length - 1}` : ''}</span>}
       <div className="meta">
@@ -759,12 +760,32 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
               <iframe key={embed} className="video" src={embed} allow="autoplay; fullscreen" title="Video perkenalan" />
             </div>
           : <div className="empty-step">Tidak ada video perkenalan di form.</div>)}
-        {step === 2 && (
+        {step === 2 && face.igc?.[0] === 'ok' ? (
+          <div className="ig-check">
+            <div className="ig-form">
+              <img src={img(face.id)} alt="" />
+              <small>Foto form</small>
+              <p className={`ig-verdict ${igFlag(face) ? 'warn' : 'ok'}`}>{igFlag(face) ? 'Wajah di Instagram tidak mirip foto form. Cek dulu.' : 'Wajah di Instagram mirip foto form.'}</p>
+              {face.ig && <a className="bigbtn ghostbtn" href={igUrl(face.ig)} target="_blank" rel="noopener noreferrer">Buka {handleLabel(face.ig)} ↗</a>}
+            </div>
+            <div className="ig-grid">
+              {face.igc[2].map((v, k) => {
+                const src = `/img/${face.id}/ig/${k}?t=${encodeURIComponent(token)}`
+                return (
+                  <a key={k} href={src} target="_blank" rel="noopener noreferrer" className={v == null ? 'none' : v >= IG_LOW ? 'same' : v >= 0.25 ? 'maybe' : 'diff'} title={v == null ? 'Tidak ada wajah' : v >= IG_LOW ? 'Mirip' : v >= 0.25 ? 'Ragu' : 'Beda'}>
+                    <img src={src} alt="" loading="lazy" />
+                  </a>
+                )
+              })}
+            </div>
+          </div>
+        ) : step === 2 && (
           <div className="ig-step">
             <img src={img(face.id)} alt="" />
             <div>
               {face.ig ? <a className="bigbtn" href={igUrl(face.ig)} target="_blank" rel="noopener noreferrer">Buka Instagram {handleLabel(face.ig)} ↗</a> : <p className="muted">Tidak ada Instagram di form.</p>}
               {face.tt && <a className="bigbtn ghostbtn" href={ttUrl(face.tt)} target="_blank" rel="noopener noreferrer">Buka TikTok {handleLabel(face.tt)} ↗</a>}
+              {face.igc && IG_STATUS[face.igc[0]] && <p className="muted small">{IG_STATUS[face.igc[0]]}.</p>}
               <p className="muted small">Cek akunnya, lalu pilih keputusan di bawah.</p>
             </div>
           </div>
@@ -886,8 +907,8 @@ const ageLabel = (lo?: number, hi?: number) => (!lo && !hi ? 'Semua umur' : !lo 
 // 2026-12-09 (Muajir: "not all video is video, some is image, some is pdf"): only real videos count.
 const isVideo = (f: Face) => !!f.video && (f.vkind ? f.vkind === 'video' : true)
 const KIND_LABEL: Record<string, string> = { image: 'foto', pdf: 'PDF (sering CV)', doc: 'dokumen' }
-const HAS: Record<string, (f: Face) => boolean> = { video: isVideo, foto: (f) => f.n_photos > 1, cv: (f) => f.vkind === 'pdf' || f.vkind === 'doc', sosmed: (f) => !!(f.ig || f.tt) }
-const HAS_LABEL: [string, string][] = [['video', 'Video'], ['foto', 'Foto lain'], ['cv', 'CV / dokumen'], ['sosmed', 'IG / TikTok']]
+const HAS: Record<string, (f: Face) => boolean> = { video: isVideo, foto: (f) => f.n_photos > 1, cv: (f) => f.vkind === 'pdf' || f.vkind === 'doc', sosmed: (f) => !!(f.ig || f.tt), cekig: igFlag }
+const HAS_LABEL: [string, string][] = [['video', 'Video'], ['foto', 'Foto lain'], ['cv', 'CV / dokumen'], ['sosmed', 'IG / TikTok'], ['cekig', 'Cek IG (wajah beda)']]
 
 // 2026-12-09 (Muajir: "search already fuzzy?"): typo-tolerant search over number, name, nickname
 // and IG/TikTok. Every typed word must match some word: as a part of it, or within 1 typo

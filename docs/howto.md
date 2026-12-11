@@ -343,3 +343,11 @@ for the casting viewer; `--photos-only` backfills them for people already in
 the app (done 2026-12-08). Names, IG/TikTok and the intro video link go to R2
 `casting/names/<source>.json` on every run.
 Details in `pipeline/sinemart/sctv.py`.
+
+## Instagram check (form photo vs their posts)
+
+`CLOUDFLARE_API_TOKEN=... APIFY_TOKEN=... python -m sinemart.igcheck WORK --since YYYY-MM-DD`
+(needs `pip install insightface onnxruntime`). Checks everyone with an Instagram handle who
+signed up on or after `--since` and isn't in R2 `casting/ig/<tag>.json` yet, so re-running is
+safe. Cost is measured per run in the log (~$0.26 per 100 profiles). The Apify token is
+Muajir's; never commit it.

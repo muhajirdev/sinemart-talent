@@ -298,3 +298,20 @@ kbd, .actions kbd, .decide kbd, .dropbtn kbd { font: 500 11px/16px var(--mono); 
 .recap tbody tr:hover { background: var(--raised); }
 .recap tr[aria-selected="true"] { background: var(--raised); box-shadow: inset 2px 0 0 var(--fg); }
 .recap td.zero { color: var(--muted); }
+
+/* 2026-12-11 Instagram check: the form photo next to their latest posts, each post outlined by likeness. */
+.igbadge { position: absolute; top: 34px; left: 8px; padding: 0 6px; border-radius: 4px; background: #c2410c; color: #fff; font-size: 11px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.ig-check { height: min(52vh, 440px); display: grid; grid-template-columns: 150px 1fr; gap: 14px; }
+.ig-form { display: flex; flex-direction: column; gap: 6px; }
+.ig-form img { width: 150px; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); outline: 3px solid #2563eb; }
+.ig-form small { color: var(--muted); }
+.ig-verdict { margin: 4px 0; font-weight: 600; font-size: 14px; line-height: 1.3; }
+.ig-verdict.ok { color: #15803d; }
+.ig-verdict.warn { color: #c2410c; }
+.ig-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: calc((min(52vh, 440px) - 12px) / 3); gap: 6px; min-height: 0; }
+.ig-grid a { display: block; border-radius: var(--r-sm); overflow: hidden; border: 3px solid var(--line2); }
+.ig-grid a.same { border-color: #16a34a; }
+.ig-grid a.maybe { border-color: #f59e0b; }
+.ig-grid a.diff { border-color: #dc2626; }
+.ig-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (max-width: 640px) { .ig-check { grid-template-columns: 1fr; height: auto; } .ig-form img { width: 96px; } .ig-grid { grid-auto-rows: 30vw; } }

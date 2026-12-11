@@ -1,6 +1,18 @@
 // What /api/casting (worker/src/index.ts) sends: everyone in one source with
 // the team's score on the Lab's 0-100 scale (chance to beat an average applicant).
-export type Face = { id: number; gender: 'f' | 'm' | null; source: string; n_photos: number; skor: number | null; name?: string | null; nick?: string | null; ig?: string | null; tt?: string | null; video?: string | null; age?: number | null; day?: string | null; vkind?: 'video' | 'image' | 'pdf' | 'doc' | null; prov?: string | null; kota?: string | null; dprov?: string | null; unread?: string | null }
+export type Face = { id: number; gender: 'f' | 'm' | null; source: string; n_photos: number; skor: number | null; name?: string | null; nick?: string | null; ig?: string | null; tt?: string | null; video?: string | null; age?: number | null; day?: string | null; vkind?: 'video' | 'image' | 'pdf' | 'doc' | null; prov?: string | null; kota?: string | null; dprov?: string | null; unread?: string | null; igc?: IgCheck | null }
+// 2026-12-11 (Siska: the form photo often looks nothing like their Instagram): the Instagram
+// check per person: [status, best likeness of any post face to the form face, per post photo
+// (null = no face)]. status ok / noface / private / missing / empty. Below IG_LOW = worth a look.
+export type IgCheck = [string, number | null, (number | null)[]]
+export const IG_LOW = 0.4
+export const igFlag = (f: { igc?: IgCheck | null }) => f.igc?.[0] === 'ok' && (f.igc[1] ?? 1) < IG_LOW
+export const IG_STATUS: Record<string, string> = {
+  noface: 'Tidak ada wajah di postingan terbaru',
+  private: 'Akun Instagram dikunci (private)',
+  missing: 'Akun Instagram tidak ditemukan',
+  empty: 'Belum ada postingan',
+}
 // People whose photo gave no usable face: listed so the admin can check them in the form by hand.
 export type Unreadable = { id: number; row: number | null; gender: 'f' | 'm' | null; reason: string; name?: string | null; nick?: string | null }
 // Full name, with the nickname when it adds something.

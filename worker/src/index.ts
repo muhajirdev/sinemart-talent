@@ -687,9 +687,14 @@ async function casting(env: Env, source: string | null, taste: string | null = n
   // probably render it"): entries may carry [.., instagram, tiktok] handles too,
   // then the intro video link (2026-12-08, viewer shows all photos + video).
   const names = nraw ? ((await nraw.json()) as Record<string, string[]>) : {};
+  // 2026-12-11 (Siska: form photo often looks nothing like their Instagram): the
+  // Instagram check (pipeline sinemart.igcheck) per person in R2 casting/ig/<source>.json as
+  // {id: [status, best likeness, [per photo]]}; its photos are /img/<id>/ig/<k>.
+  const igraw = source ? await env.IMAGES.get(`casting/ig/${source}.json`) : null;
+  const igc = igraw ? ((await igraw.json()) as Record<string, [string, number | null, (number | null)[]]>) : {};
   const named = <T extends { id: number }>(x: T) => {
     const n = names[x.id];
-    return { ...x, name: n?.[0] || null, nick: n?.[1] || null, ig: n?.[2] || null, tt: n?.[3] || null, video: n?.[4] || null, age: Number(n?.[5]) || null, day: n?.[6] || null, vkind: n?.[7] || null, prov: n?.[8] || null, kota: n?.[9] || null, dprov: n?.[10] || null };
+    return { ...x, igc: igc[x.id] ?? null, name: n?.[0] || null, nick: n?.[1] || null, ig: n?.[2] || null, tt: n?.[3] || null, video: n?.[4] || null, age: Number(n?.[5]) || null, day: n?.[6] || null, vkind: n?.[7] || null, prov: n?.[8] || null, kota: n?.[9] || null, dprov: n?.[10] || null };
   };
   // 2026-12-10 (Siska: "total peserta tidak terupdate"; Muajir: "tetap tampilin aja juga, tapi
   // tandain aja gak terbaca"): people with no readable face are in the main list too, unscored
@@ -874,6 +879,15 @@ export default {
       return json({ ok: true });
     }
 
+    // /img/<id>/ig/<k> = the k-th Instagram post photo saved by the Instagram check.
+    const igm = url.pathname.match(/^\/img\/(\d+)\/ig\/(\d+)$/);
+    if (igm) {
+      const obj = await env.IMAGES.get(`casting/ig/img/${igm[1]}-${igm[2]}.jpg`);
+      if (!obj) return new Response("not found", { status: 404 });
+      return new Response(obj.body, {
+        headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=86400", "x-robots-tag": NOINDEX },
+      });
+    }
     // /img/<id> = the person's main face crop; /img/<id>/<n> = their n-th whole photo.
     const img = url.pathname.match(/^\/img\/(\d+)(?:\/(\d+))?$/);
     if (img) {
