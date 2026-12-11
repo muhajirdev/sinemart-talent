@@ -623,7 +623,7 @@ function Tile({ f, tags, img, out, showOut, onOpen, mark, onMark, binned, picked
     <button className="open" onClick={() => onOpen(f)}>
       <img src={img(f.id)} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
       {f.unread && <span className="unreadbadge" title={reasonName(f.unread)}>Foto tidak terbaca</span>}
-      {igFlag(f) && <span className="igbadge" title="Wajah di Instagram tidak mirip foto form">Cek IG</span>}
+      {igFlag(f) && <span className="igbadge" style={f.unread ? { top: 58 } : undefined} title="Wajah di Instagram tidak mirip foto form">Cek IG</span>}
       {mark && <span className="badge">{mark === 'suka' ? 'Suka' : 'Tidak'}</span>}
       {!mark && !!tags?.length && <span className="tagbadge" title={tags.join(', ')}>{tags[0]}{tags.length > 1 ? ` +${tags.length - 1}` : ''}</span>}
       <div className="meta">

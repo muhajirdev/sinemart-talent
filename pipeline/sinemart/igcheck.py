@@ -87,6 +87,7 @@ def main() -> None:
     ap.add_argument("work", type=Path)
     ap.add_argument("--since", required=True, help="sign-up day YYYY-MM-DD (names file field 7)")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--ids", default="", help="comma list: check only these people, whatever their sign-up day")
     a = ap.parse_args()
     import cv2
     from insightface.app import FaceAnalysis
@@ -99,7 +100,7 @@ def main() -> None:
     if not isinstance(done, dict) or "success" in done:  # R2 answers a JSON error when the file isn't there yet
         done = {}
     todo = {int(i): v[2].strip().lstrip("@").lower() for i, v in names.items()
-            if len(v) > 6 and (v[6] or "") >= a.since and v[2] and not v[2].startswith("http") and i not in done}
+            if len(v) > 6 and (str(i) in a.ids.split(",") if a.ids else (v[6] or "") >= a.since) and v[2] and not v[2].startswith("http") and i not in done}
     ids = sorted(todo)[: a.limit or None]
     print(f"{len(ids)} applicants to check since {a.since}", flush=True)
     if not ids:
