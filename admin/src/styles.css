@@ -315,3 +315,4 @@ kbd, .actions kbd, .decide kbd, .dropbtn kbd { font: 500 11px/16px var(--mono); 
 .ig-grid a.diff { border-color: #dc2626; }
 .ig-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (max-width: 640px) { .ig-check { grid-template-columns: 1fr; height: auto; } .ig-form img { width: 96px; } .ig-grid { grid-auto-rows: 30vw; } }
+.ig-form .bigbtn { height: auto; min-height: 36px; padding: 8px 10px; font-size: 13px; text-align: center; overflow-wrap: anywhere; }
