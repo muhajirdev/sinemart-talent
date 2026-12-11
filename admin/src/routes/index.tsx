@@ -769,6 +769,7 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
               <small>Foto form</small>
               <p className={`ig-verdict ${igFlag(face) ? 'warn' : 'ok'}`}>{igFlag(face) ? 'Wajah di Instagram tidak mirip foto form. Cek dulu.' : 'Wajah di Instagram mirip foto form.'}</p>
               {face.ig && <a className="bigbtn ghostbtn" href={igUrl(face.ig)} target="_blank" rel="noopener noreferrer">Buka {handleLabel(face.ig)} ↗</a>}
+              {face.tt && <a className="bigbtn ghostbtn" href={ttUrl(face.tt)} target="_blank" rel="noopener noreferrer">Buka TikTok {handleLabel(face.tt)} ↗</a>}
             </div>
             <div className="ig-grid">
               {face.igc[2].map((v, k) => {
