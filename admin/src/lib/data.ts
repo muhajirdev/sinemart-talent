@@ -67,7 +67,7 @@ export function toCsv(faces: Face[]) {
 }
 
 // 2026-11-25 (Muajir: "a way to mark or tag"): ready-made tags; any other word can be typed.
-export const PRESET_TAGS = ['Shortlist', 'Panggil casting', 'Ragu', 'Tidak cocok']
+export const PRESET_TAGS = ['Shortlist', 'Panggil casting', 'Lolos VC', 'Tidak lolos VC', 'Ragu', 'Tidak cocok']
 
 // 2026-11-25 (Muajir: "an option to export ... as excel or csv"): everyone in the
 // view, best first, with Lolos / Tersaring at the current cutoff and their tags.

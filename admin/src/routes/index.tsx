@@ -16,7 +16,7 @@ import { EXPORT_HEAD, GENDER, displayName, handleLabel, igUrl, ttUrl, IG_LOW, IG
 // 2026-12-09 (management): "harusnya bisa diklik salah satu aja ... sekarang ga ngaruh masih
 // tetap ada di list", "harus bisa di report": one decision per person; deciding takes them
 // off the list into that decision's tab; a report download groups everyone by decision.
-type DTab = 'shortlist' | 'panggil' | 'ragu' | 'dibuang'
+type DTab = 'shortlist' | 'panggil' | 'lolos-vc' | 'gagal-vc' | 'ragu' | 'dibuang'
 type Search = { wil?: 'dom'; source?: string; taste?: string; tag?: string; q?: string; day?: string; prov?: string; pulau?: string; ada?: string; umin?: number; umax?: number; g: 'm' | 'f' | 'all'; cut: number; tab: 'lolos' | 'tersaring' | 'semua' | DTab | 'tidak-terbaca'; urut: 'bawah' | 'atas' }
 
 const REJECT = 'Tidak cocok'
@@ -34,8 +34,17 @@ type Contact = { phone: string | null; wa: string | null; email: string | null; 
 const CONTACTS = new Map<number, Contact>()
 const CACHE_PREFIX = 'casting.data:'
 const LAST_SOURCE = 'casting.source'
-const DECISIONS: string[] = ['Shortlist', 'Panggil casting', 'Ragu', REJECT]
-const DTABS: [DTab, string][] = [['shortlist', 'Shortlist'], ['panggil', 'Panggil casting'], ['ragu', 'Ragu'], ['dibuang', REJECT]]
+// 2026-12-11 (Muajir): the team video-calls people in "Panggil casting" (= about to call); after the
+// call they get one of two VC results, each its own tab. VC results are only offered to called people.
+const CALL = 'Panggil casting'
+const VC = ['Lolos VC', 'Tidak lolos VC']
+const DECISIONS: string[] = ['Shortlist', CALL, 'Ragu', ...VC, REJECT]
+const FIRST = ['Shortlist', CALL, 'Ragu']
+const DTABS: [DTab, string][] = [['shortlist', 'Shortlist'], ['panggil', CALL], ['lolos-vc', VC[0]], ['gagal-vc', VC[1]], ['ragu', 'Ragu'], ['dibuang', REJECT]]
+// Buttons offered for a person: called (or already VC'd) people get the VC results, everyone else the first decisions.
+// Undoing a VC result puts the person back in Panggil casting, not back in the open list.
+const undoOf = (d: string | null) => (d && VC.includes(d) ? CALL : null)
+const choicesFor = (dec: string | null) => (dec === CALL || (dec && VC.includes(dec)) ? VC : FIRST)
 const tabDecision = (t: string) => DTABS.find(([k]) => k === t)?.[1] ?? null
 const decisionLabel = (d: string) => (d === REJECT ? 'Dibuang' : d)
 const decisionOf = (tags: string[] | undefined) => DECISIONS.find((d) => tags?.includes(d)) ?? null
@@ -511,9 +520,12 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                 <div className="selbar">
                   <b>{picked.size} dipilih</b>
                   {tabD
-                    ? <button className="go keep" onClick={() => decide([...picked], null)}>↺ Kembalikan {picked.size} orang</button>
+                    ? <>
+                      {tabD === CALL && VC.map((d) => <button key={d} className="chip" onClick={() => decide([...picked], d)}>{d}</button>)}
+                      <button className="go keep" onClick={() => decide([...picked], undoOf(tabD))}>↺ Kembalikan {picked.size} orang</button>
+                    </>
                     : <>
-                      {DECISIONS.filter((d) => d !== REJECT).map((d) => <button key={d} className="chip" onClick={() => decide([...picked], d)}>{d}</button>)}
+                      {FIRST.map((d) => <button key={d} className="chip" onClick={() => decide([...picked], d)}>{d}</button>)}
                       <button className="go" onClick={() => decide([...picked], REJECT)}>✕ Buang {picked.size} orang</button>
                     </>}
                   <button className="ghost" onClick={() => setPicked(new Set(shown.map((f) => f.id)))}>Pilih semua ({shown.length})</button>
@@ -524,7 +536,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                 {shown.map((f) => (
                   <Tile key={f.id} f={f} tags={tags.get(f.id)} img={img} out={f.skor == null || f.skor < cut} onOpen={setOpen} onMark={build ? (v) => markAs(f, v) : undefined} showOut={search.tab === 'semua' && !build} mark={build ? marks.get(f.id) : undefined}
                     binned={!!tabD} picked={picked.has(f.id)}
-                    onReject={build ? undefined : () => decide([f.id], tabD ? null : REJECT)}
+                    onReject={build ? undefined : () => decide([f.id], tabD ? undoOf(tabD) : REJECT)}
                     onPick={build ? undefined : () => setPicked((s) => { const n = new Set(s); if (n.has(f.id)) n.delete(f.id); else n.add(f.id); return n })} />
                 ))}
                 {!shown.length && (
@@ -674,7 +686,8 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
   // the viewer walks one person through the team's own order. Bad photo = Buang; good = Lanjut to the
   // intro video; good video = Lanjut to Instagram to confirm, then the final decision.
   const [step, setStep] = useState(0)
-  useEffect(() => { setN(-1); setStep(0) }, [face])
+  // Called people were already screened: open them on the last step, where the VC result buttons are.
+  useEffect(() => { setN(-1); const d = decisionOf(tags); setStep(d === CALL || (d && VC.includes(d)) ? 2 : 0) }, [face]) // eslint-disable-line react-hooks/exhaustive-deps
   // Form answers (age, height, city, experience...) for the detail card.
   // 2026-12-09 (Muajir: "the height change because new data loaded"): answers are cached and the
   // neighbours are fetched ahead, and the card keeps its size while one loads.
@@ -727,11 +740,12 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
       if (e.key === 'ArrowRight') go(1)
       if (e.key === 'x' || e.key === 'X') drop()
       if (e.key === 'Enter' && step < 2) { e.preventDefault(); next() }
-      if (step === 2 && ['1', '2', '3'].includes(e.key)) decideNext(DECISIONS[Number(e.key) - 1])
+      const ch = choicesFor(dec)
+      if (step === 2 && e.key >= '1' && e.key <= String(ch.length)) decideNext(ch[Number(e.key) - 1])
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [go, onClose, drop, next, step, decideNext])
+  }, [go, onClose, drop, next, step, decideNext, dec])
   const embed = face.video?.replace(/\/view.*$/, '/preview')
   const row = formRow(face)
   const out = face.skor == null || face.skor < cut
@@ -797,8 +811,8 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
           <button className={`act rej${dec === REJECT ? ' on' : ''}`} onClick={drop}>{dec === REJECT ? '↺ Kembalikan' : '✕ Buang'}<kbd>X</kbd></button>
           {step < 2
             ? <button className="act go" onClick={next}>Lanjut: {step === 0 ? 'Video' : 'Instagram'} →<kbd>Enter</kbd></button>
-            : DECISIONS.filter((d) => d !== REJECT).map((d, k) => (
-              <button key={d} className="act pickd" aria-pressed={dec === d} onClick={() => decideNext(dec === d ? null : d)}>{dec === d ? '✓ ' : ''}{d}<kbd>{k + 1}</kbd></button>
+            : choicesFor(dec).map((d, k) => (
+              <button key={d} className="act pickd" aria-pressed={dec === d} onClick={() => decideNext(dec === d ? undoOf(d) : d)}>{dec === d ? '✓ ' : ''}{d}<kbd>{k + 1}</kbd></button>
             ))}
         </div>
         <div className="info">
