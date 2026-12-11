@@ -652,7 +652,7 @@ function Strip({ title, tone, faces, img, onOpen }: { title: string; tone: 'good
 
 function Tile({ f, tags, img, out, showOut, onOpen, mark, onMark, binned, picked, onReject, onPick, actions }: { actions?: [string, () => void][]; f: Face; tags?: string[]; img: ImgFn; out: boolean; showOut: boolean; onOpen: (f: Face) => void; mark?: 'suka' | 'tidak'; onMark?: (v: 'suka' | 'tidak') => void; binned?: boolean; picked?: boolean; onReject?: () => void; onPick?: () => void }) {
   return (
-    <div className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}${picked ? ' picked' : ''}${onPick ? ' can-pick' : ''}${f.ig && f.tt ? ' soc2' : f.ig || f.tt ? ' soc1' : ''}`}>
+    <div className={`tile${showOut && out ? ' out' : ''}${mark ? ` mark-${mark}` : ''}${picked ? ' picked' : ''}${onPick ? ' can-pick' : ''}${f.ig && f.tt ? ' soc2' : f.ig || f.tt ? ' soc1' : ''}${actions?.length ? ' acts' : ''}`}>
     <button className="open" onClick={() => onOpen(f)}>
       <img src={img(f.id)} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.visibility = 'hidden' }} />
       {f.unread && <span className="unreadbadge" title={reasonName(f.unread)}>Foto tidak terbaca</span>}
