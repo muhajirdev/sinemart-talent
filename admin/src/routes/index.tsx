@@ -286,7 +286,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   // 2026-12-11 (Muajir: "masa harus klik ... dulu", make it simple): the next step's buttons sit right on each tile,
   // so calling and recording the VC result needs no viewer. Open lists → Panggil casting; Panggil casting → VC result.
   const quick = (f: Face): [string, () => void][] | undefined =>
-    tabD === CALL ? VC.map((d) => [d, () => decide([f.id], d)] as [string, () => void])
+    tabD === CALL ? VC.map((d, k) => [k ? '✕ Tidak lolos' : '✓ Lolos', () => decide([f.id], d)] as [string, () => void])
       : !tabD || tabD === 'Shortlist' ? [[CALL, () => decide([f.id], CALL)]] : undefined
   const tabList = search.tab === 'lolos' ? kept : search.tab === 'tersaring' ? dropped : tabD ? byDecision.get(tabD) ?? [] : active
   const shown = useMemo(() => (build ? faces : search.urut === 'atas' ? tabList
