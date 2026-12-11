@@ -362,8 +362,10 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
   const n = Math.min(10, Math.floor(scored.length / 2))
   return (
     <div className="app">
+      {/* 2026-12-11 (Muajir: "when the data in the page is loading, there should be some small indicator") */}
+      {loading && <div className="loadbar" role="progressbar" aria-label="Memuat data" />}
       <header className="top">
-        <div className="brand"><span>Casting</span></div>
+        <div className="brand"><span>Casting</span>{loading && <span className="loadnote">Memuat data…</span>}</div>
         <button className="ghost" onClick={onLogout}>Keluar</button>
       </header>
 
