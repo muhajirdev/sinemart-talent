@@ -338,3 +338,14 @@ kbd, .actions kbd, .decide kbd, .dropbtn kbd { font: 500 11px/16px var(--mono); 
 .tile .tacts button { flex: 1; padding: 5px 6px; font-size: 12px; line-height: 16px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--panel); color: var(--fg); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile .tacts button:hover { background: var(--fg); color: var(--panel); border-color: var(--fg); }
 .tile.acts .soc { bottom: 32px; }
+/* Decision colours in the viewer (soft tint; filled when it is the person's decision) */
+.actions .act.rej { background: color-mix(in srgb, var(--bad) 8%, var(--panel)); }
+.actions .act.pickd[data-d] { --c: var(--fg); color: var(--c); border-color: color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 9%, var(--panel)); }
+.actions .act.pickd[data-d]:hover { background: color-mix(in srgb, var(--c) 18%, var(--panel)); }
+.actions .act.pickd[data-d][aria-pressed="true"] { background: var(--c); border-color: var(--c); color: #fff; }
+.actions .act.pickd[data-d="blue"] { --c: #2563eb; }
+.actions .act.pickd[data-d="amber"] { --c: #d97706; }
+.actions .act.pickd[data-d="grey"] { --c: #525252; }
+.actions .act.pickd[data-d="green"] { --c: #16a34a; }
+.actions .act.pickd[data-d="red"] { --c: #dc2626; }
+.actions .act.pickd[data-d] kbd { color: inherit; border-color: currentColor; opacity: .7; }

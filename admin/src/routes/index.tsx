@@ -42,6 +42,8 @@ const DECISIONS: string[] = ['Shortlist', CALL, 'Ragu', ...VC, REJECT]
 const FIRST = ['Shortlist', CALL, 'Ragu']
 const DTABS: [DTab, string][] = [['shortlist', 'Shortlist'], ['panggil', CALL], ['lolos-vc', VC[0]], ['gagal-vc', VC[1]], ['ragu', 'Ragu'], ['dibuang', REJECT]]
 // Undoing a VC result puts the person back in Panggil casting, not back in the open list.
+// Decision button colours (viewer): shortlist blue, call amber, unsure grey, VC pass green, VC fail red.
+const DCOLOR: Record<string, string> = { Shortlist: 'blue', [CALL]: 'amber', Ragu: 'grey', 'Lolos VC': 'green', 'Tidak lolos VC': 'red' }
 const undoOf = (d: string | null) => (d && VC.includes(d) ? CALL : null)
 const tabDecision = (t: string) => DTABS.find(([k]) => k === t)?.[1] ?? null
 const decisionLabel = (d: string) => (d === REJECT ? 'Dibuang' : d)
@@ -749,6 +751,8 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
   // Decide (tapping the current decision again clears it) and go straight to the next person.
   const dec = decisionOf(tags)
   const decideNext = useCallback((d: string | null) => { const next = list[i + 1] ?? list[i - 1]; onDecide(face, d); if (next && next !== face) onMove(next); else onClose() }, [i, list, face, onDecide, onMove, onClose])
+  // Panggil casting on step 3 doesn't jump to the next applicant: it goes on to step 4 (VC) for the same person.
+  const pick = useCallback((d: string) => { if (dec === d) decideNext(undoOf(d)); else if (d === CALL && step === 2) { onDecide(face, CALL); setStep(3) } else decideNext(d) }, [dec, step, face, onDecide, decideNext])
   const drop = useCallback(() => decideNext(dec === REJECT ? null : REJECT), [decideNext, dec])
   const next = useCallback(() => setStep((s) => Math.min(2, s + 1)), [])
   useEffect(() => {
@@ -760,11 +764,11 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
       if (e.key === 'x' || e.key === 'X') drop()
       if (e.key === 'Enter' && step < 2) { e.preventDefault(); next() }
       const ch = step === 3 ? VC : FIRST
-      if (step >= 2 && e.key >= '1' && e.key <= String(ch.length)) decideNext(ch[Number(e.key) - 1])
+      if (step >= 2 && e.key >= '1' && e.key <= String(ch.length)) pick(ch[Number(e.key) - 1])
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [go, onClose, drop, next, step, decideNext, dec])
+  }, [go, onClose, drop, next, step, pick])
   const embed = face.video?.replace(/\/view.*$/, '/preview')
   const row = formRow(face)
   const out = face.skor == null || face.skor < cut
@@ -842,7 +846,7 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
           {step < 2
             ? <button className="act go" onClick={next}>Lanjut: {step === 0 ? 'Video' : 'Instagram'} →<kbd>Enter</kbd></button>
             : (step === 3 ? VC : FIRST).map((d, k) => (
-              <button key={d} className="act pickd" aria-pressed={dec === d} onClick={() => decideNext(dec === d ? undoOf(d) : d)}>{dec === d ? '✓ ' : ''}{d}<kbd>{k + 1}</kbd></button>
+              <button key={d} className="act pickd" data-d={DCOLOR[d]} aria-pressed={dec === d} onClick={() => pick(d)}>{dec === d ? '✓ ' : ''}{d}<kbd>{k + 1}</kbd></button>
             ))}
         </div>
         <div className="info">
