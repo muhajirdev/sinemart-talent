@@ -41,10 +41,8 @@ const VC = ['Lolos VC', 'Tidak lolos VC']
 const DECISIONS: string[] = ['Shortlist', CALL, 'Ragu', ...VC, REJECT]
 const FIRST = ['Shortlist', CALL, 'Ragu']
 const DTABS: [DTab, string][] = [['shortlist', 'Shortlist'], ['panggil', CALL], ['lolos-vc', VC[0]], ['gagal-vc', VC[1]], ['ragu', 'Ragu'], ['dibuang', REJECT]]
-// Buttons offered for a person: called (or already VC'd) people get the VC results, everyone else the first decisions.
 // Undoing a VC result puts the person back in Panggil casting, not back in the open list.
 const undoOf = (d: string | null) => (d && VC.includes(d) ? CALL : null)
-const choicesFor = (dec: string | null) => (dec === CALL || (dec && VC.includes(dec)) ? VC : FIRST)
 const tabDecision = (t: string) => DTABS.find(([k]) => k === t)?.[1] ?? null
 const decisionLabel = (d: string) => (d === REJECT ? 'Dibuang' : d)
 const decisionOf = (tags: string[] | undefined) => DECISIONS.find((d) => tags?.includes(d)) ?? null
@@ -706,8 +704,9 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
   // the viewer walks one person through the team's own order. Bad photo = Buang; good = Lanjut to the
   // intro video; good video = Lanjut to Instagram to confirm, then the final decision.
   const [step, setStep] = useState(0)
-  // Called people were already screened: open them on the last step, where the VC result buttons are.
-  useEffect(() => { setN(-1); const d = decisionOf(tags); setStep(d === CALL || (d && VC.includes(d)) ? 2 : 0) }, [face]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 2026-12-11 (Muajir: "Foto video instagram vc"): a 4th step, VC: contact + the VC result.
+  // Called people were already screened: open them straight on VC.
+  useEffect(() => { setN(-1); const d = decisionOf(tags); setStep(d === CALL || (d && VC.includes(d)) ? 3 : 0) }, [face]) // eslint-disable-line react-hooks/exhaustive-deps
   // Form answers (age, height, city, experience...) for the detail card.
   // 2026-12-09 (Muajir: "the height change because new data loaded"): answers are cached and the
   // neighbours are fetched ahead, and the card keeps its size while one loads.
@@ -760,8 +759,8 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
       if (e.key === 'ArrowRight') go(1)
       if (e.key === 'x' || e.key === 'X') drop()
       if (e.key === 'Enter' && step < 2) { e.preventDefault(); next() }
-      const ch = choicesFor(dec)
-      if (step === 2 && e.key >= '1' && e.key <= String(ch.length)) decideNext(ch[Number(e.key) - 1])
+      const ch = step === 3 ? VC : FIRST
+      if (step >= 2 && e.key >= '1' && e.key <= String(ch.length)) decideNext(ch[Number(e.key) - 1])
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
@@ -776,7 +775,7 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
         <DialogTitle className="sr-only">{displayName(face) ?? `#${face.id}`}</DialogTitle>
         <button className="x ghost" onClick={onClose} aria-label="Tutup">✕</button>
         <ol className="steps">
-          {['Foto', 'Video', 'Instagram'].map((l, k) => (
+          {['Foto', 'Video', 'Instagram', 'VC'].map((l, k) => (
             <li key={l}><button aria-current={step === k ? 'step' : undefined} data-done={k < step ? '' : undefined} onClick={() => setStep(k)}><span>{k + 1}</span>{l}</button></li>
           ))}
         </ol>
@@ -827,11 +826,22 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
             </div>
           </div>
         )}
+        {step === 3 && (
+          <div className="ig-step">
+            <img src={img(face.id)} alt="" />
+            <div>
+              {contact && contact !== 'pass' && contact.wa ? <a className="bigbtn" href={`https://wa.me/${contact.wa}`} target="_blank" rel="noopener noreferrer">VC lewat WhatsApp ↗</a>
+                : <p className="muted">{contact === 'pass' ? 'Keluar lalu masuk lagi untuk melihat kontak.' : contact ? 'Tidak ada WhatsApp di form.' : 'Memuat kontak…'}</p>}
+              {contact && contact !== 'pass' && contact.phone && <a className="bigbtn ghostbtn" href={`tel:${contact.wa ? '+' + contact.wa : contact.phone}`}>Telepon {contact.phone}</a>}
+              <p className="muted small">{dec === CALL || (dec && VC.includes(dec)) ? 'Setelah VC, pilih hasilnya di bawah.' : 'Belum di Panggil casting. Hasil VC tetap bisa langsung dipilih.'}</p>
+            </div>
+          </div>
+        )}
         <div className="actions">
           <button className={`act rej${dec === REJECT ? ' on' : ''}`} onClick={drop}>{dec === REJECT ? '↺ Kembalikan' : '✕ Buang'}<kbd>X</kbd></button>
           {step < 2
             ? <button className="act go" onClick={next}>Lanjut: {step === 0 ? 'Video' : 'Instagram'} →<kbd>Enter</kbd></button>
-            : choicesFor(dec).map((d, k) => (
+            : (step === 3 ? VC : FIRST).map((d, k) => (
               <button key={d} className="act pickd" aria-pressed={dec === d} onClick={() => decideNext(dec === d ? undoOf(d) : d)}>{dec === d ? '✓ ' : ''}{d}<kbd>{k + 1}</kbd></button>
             ))}
         </div>
