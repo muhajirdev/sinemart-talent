@@ -332,7 +332,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
     a.click()
   }
   const base = `${search.source ?? 'semua'}${g}${search.tag ? `-${search.tag.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : ''}`
-  const rows = (): ExportRow[] => faces.map((f) => ({ f, status: decisionOf(tags.get(f.id)) ? decisionLabel(decisionOf(tags.get(f.id))!) : f.skor == null ? 'Belum ada skor' : f.skor >= cut ? 'Lolos' : 'Tersaring', tags: tags.get(f.id) ?? [] }))
+  const rows = (): ExportRow[] => faces.map((f) => ({ f, status: decisionOf(tags.get(f.id)) ? decisionLabel(decisionOf(tags.get(f.id))!) : f.skor == null ? 'Belum ada skor' : f.skor >= cut ? 'Di atas batas' : 'Di bawah batas', tags: tags.get(f.id) ?? [] }))
   async function downloadExcel() {
     const { default: writeXlsxFile } = await import('write-excel-file/browser')
     const bold = (v: string) => ({ value: v, fontWeight: 'bold' as const })
@@ -360,7 +360,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
         return [k, ...DECISIONS.map((d) => inK.filter((f) => decisionOf(tags.get(f.id)) === d).length),
           open.filter((f) => f.skor != null && f.skor >= cut).length, open.filter((f) => f.skor == null || f.skor < cut).length, inK.length]
       })
-      sheets.push({ data: [[name, ...DECISIONS.map(decisionLabel), `Lolos (batas ${cut})`, 'Tersaring', 'Total'].map(bold), ...rows], sheet: `Per ${name.toLowerCase()}`, stickyRowsCount: 1, columns: [26, 12, 16, 10, 12, 14, 12, 10].map((width) => ({ width })) })
+      sheets.push({ data: [[name, ...DECISIONS.map(decisionLabel), `Di atas batas (${cut})`, 'Di bawah batas', 'Total'].map(bold), ...rows], sheet: `Per ${name.toLowerCase()}`, stickyRowsCount: 1, columns: [26, 12, 16, 10, 12, 14, 12, 10].map((width) => ({ width })) })
     }
     regionSheet(dom ? 'Provinsi domisili' : 'Provinsi', (f) => regionOf(f) || 'Tidak diketahui')
     regionSheet(dom ? 'Pulau domisili' : 'Pulau', (f) => { const i = islandOf(regionOf(f)); return i === '-' ? 'Tidak diketahui' : i })
@@ -445,7 +445,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
           <section className="panel">
             <div className="cutrow">
               <div><label className="lab">Batas skor</label><div className="big">{cut}</div></div>
-              <div className="pct">{scored.length ? Math.round((100 * dropped.length) / scored.length) : 0}%<span>tersaring</span></div>
+              <div className="pct">{scored.length ? Math.round((100 * dropped.length) / scored.length) : 0}%<span>di bawah batas</span></div>
             </div>
             <Histogram faces={scored} cut={cut} onCut={setCut} />
             <Range min={0} max={100} labels={['Batas skor']} value={cut} onChange={(v) => setCut(v as number)} />
@@ -455,8 +455,8 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               <button className="chip" onClick={() => setCut(0)}>Reset</button>
             </div>
             <div className="stats">
-              <div><b className="good">{kept.length}</b><span>Lolos</span></div>
-              <div><b className="bad">{dropped.length}</b><span>Tersaring</span></div>
+              <div><b className="good">{kept.length}</b><span>Di atas batas</span></div>
+              <div><b className="bad">{dropped.length}</b><span>Di bawah batas</span></div>
               <div><b>{active.length}</b><span>Total</span></div>
             </div>
             {/* 2026-12-10 (Siska: "total peserta tidak terupdate"): the list refreshes once a morning. */}
@@ -468,7 +468,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
             <div className="presets dl">
               <span className="muted">Atau</span>
               <button className="chip" disabled={!faces.length} onClick={downloadCsv}>CSV semua</button>
-              <button className="chip" disabled={!kept.length} onClick={download}>CSV {kept.length} yang lolos</button>
+              <button className="chip" disabled={!kept.length} onClick={download}>CSV {kept.length} di atas batas</button>
             </div>
           </section>
           <p className="muted small">
@@ -504,7 +504,8 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
               {!build && <input className="search" type="search" placeholder="Cari nama, panggilan, IG/TikTok atau nomor…" defaultValue={search.q ?? ''}
                 onChange={(e) => set({ q: e.target.value.trim() || undefined })} />}
               {!build && <TabBar label="Daftar" value={search.tab} onChange={(t) => set({ tab: t })}
-                tabs={[['lolos', `Lolos · ${kept.length}`], ['tersaring', `Tersaring · ${dropped.length}`], ['semua', `Belum diputuskan · ${active.length}`], ...DTABS.map(([k, d]) => [k, `${decisionLabel(d)} · ${byDecision.get(d)?.length ?? 0}`] as const), ...(unread.length ? [['tidak-terbaca', `Foto tidak terbaca · ${unread.length}`] as const] : [])] as readonly (readonly [Search['tab'], string])[]} />}
+                // 2026-12-16 (Siska read "Tersaring" as "passed the filter"): cutoff tabs say Di atas / Di bawah batas.
+                tabs={[['lolos', `Di atas batas · ${kept.length}`], ['tersaring', `Di bawah batas · ${dropped.length}`], ['semua', `Belum diputuskan · ${active.length}`], ...DTABS.map(([k, d]) => [k, `${decisionLabel(d)} · ${byDecision.get(d)?.length ?? 0}`] as const), ...(unread.length ? [['tidak-terbaca', `Foto tidak terbaca · ${unread.length}`] as const] : [])] as readonly (readonly [Search['tab'], string])[]} />}
               {search.tab === 'tidak-terbaca' && !build ? (
                 <Unread list={unread} onDownload={() => save(unreadableCsv(unread), `foto-tidak-terbaca-${search.source ?? 'semua'}${g}.csv`)} />
               ) : (
@@ -520,7 +521,7 @@ function Admin({ token, onLogout }: { token: string; onLogout: () => void }) {
                 {recap && (
                   <div className="recap">
                     <table className="list">
-                      <thead><tr><th>{recap === 'pulau' ? 'Pulau' : 'Provinsi'}</th>{DECISIONS.map((d) => <th key={d}>{decisionLabel(d)}</th>)}<th title="Belum diputuskan, skor di atas batas">Lolos</th><th title="Belum diputuskan, skor di bawah batas">Tersaring</th><th>Total</th></tr></thead>
+                      <thead><tr><th>{recap === 'pulau' ? 'Pulau' : 'Provinsi'}</th>{DECISIONS.map((d) => <th key={d}>{decisionLabel(d)}</th>)}<th title="Belum diputuskan, skor di atas batas">Di atas batas</th><th title="Belum diputuskan, skor di bawah batas">Di bawah batas</th><th>Total</th></tr></thead>
                       <tbody>
                         {recapRows.map(([p, r]) => (
                           <tr key={p} aria-selected={recap === 'pulau' ? search.pulau === p : search.prov === p}
@@ -868,7 +869,7 @@ function Viewer({ token, list, face, cut, img, tags, allTags, onTag, onClose, on
                   {contact.email && <a href={`mailto:${contact.email}`}>{contact.email}</a>}
                 </> : contact ? <span className="muted small">Tidak ada kontak di form.</span> : null}
             </div>
-            <div className="tag">{out ? 'Tersaring' : 'Lolos'}</div>
+            <div className="tag">{out ? 'Di bawah batas' : 'Di atas batas'}</div>
             <div className="muted small">#{face.id}{row ? ` · baris ${row} di form` : ''} · {face.gender ? GENDER[face.gender] : '–'} · {sourceName(face.source)}</div>
             <dl className={`details${details ? '' : ' loading'}`}>
               {(details ? [...details, ...(contact && contact !== 'pass' && contact.addr ? [['Domisili', contact.addr]] : [])] : DETAIL_SKELETON).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{/^https?:\/\//.test(v) ? <a href={v} target="_blank" rel="noopener noreferrer">{v}</a> : v}</dd></div>)}
