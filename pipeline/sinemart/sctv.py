@@ -85,8 +85,21 @@ def r2_put(key: str, path: Path | None = None, data: bytes | None = None, ctype:
 
 
 def r2_get(key: str) -> bytes:
-    return subprocess.run(["curl", "-sS", "-H", f"Authorization: Bearer {_token()}",
-                           f"{API}/r2/buckets/{BUCKET}/objects/{key}"], capture_output=True).stdout
+    """The object's bytes, b"" if it doesn't exist. Waits out throttling (429 / code 971)
+    and server errors; any other error reply raises instead of being read as the file."""
+    for t in range(8):
+        p = subprocess.run(["curl", "-sS", "-w", "\n%{http_code}", "-H", f"Authorization: Bearer {_token()}",
+                            f"{API}/r2/buckets/{BUCKET}/objects/{key}"], capture_output=True)
+        body, _, code = p.stdout.rpartition(b"\n")
+        if code == b"200":
+            return body
+        if code == b"404":
+            return b""
+        if code == b"429" or code.startswith(b"5") or b'"code":971' in body or p.returncode:
+            time.sleep(10 * (t + 1))
+            continue
+        break
+    raise RuntimeError(f"R2 read of {key} failed: HTTP {code.decode() or '?'} {body[:300]!r}")
 
 
 def read_form(sheet_id: str) -> tuple[list[str], list[list[str]]]:
