@@ -261,11 +261,18 @@ export async function loadFull(env: Env, which: "all" | "train" | "test" = "all"
   const sql = which === "test" ? `${join} AND a.test = 1`
     : which === "train" ? `${join} AND a.test = 0`
     : "SELECT applicant_id AS id, z FROM full_z WHERE key = ?1";
-  return new Map(
-    (await env.DB.prepare(sql).bind(RANKER).all<{ id: number; z: string }>())
-      .results.map((r) => [r.id, JSON.parse(r.z) as number[]]),
-  );
+  // 2026-12-28: D1 refuses any one result over 50 MB, and the test vectors alone passed that
+  // (8,471 rows, 54.5 MB) after the SCTV refresh, so the casting page failed. Read in pages by id.
+  const out = new Map<number, number[]>();
+  for (let after = -1; ;) {
+    const { results } = await env.DB.prepare(`${sql} AND ${which === "all" ? "applicant_id" : "f.applicant_id"} > ?2 ORDER BY 1 LIMIT ${FULL_PAGE}`)
+      .bind(RANKER, after).all<{ id: number; z: string }>();
+    for (const r of results) out.set(r.id, JSON.parse(r.z) as number[]);
+    if (results.length < FULL_PAGE) return out;
+    after = results[results.length - 1].id;
+  }
 }
+const FULL_PAGE = 2000; // ~13 MB of vectors per read
 
 // Full-size vectors for these faces, or null when they don't cover everyone.
 async function rankerFull(env: Env, faces: { id: number }[]) {
